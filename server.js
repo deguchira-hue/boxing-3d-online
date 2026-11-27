@@ -8,7 +8,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
-const PUBLIC = path.join(__dirname, 'public');
+const PUBLIC = __dirname; // ファイルはリポジトリ直下に置く構成（index.html / three.min.js）
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -24,6 +24,8 @@ const MIME = {
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
+  // 配信するのはゲームの2ファイルだけ（サーバー自身のコード等は出さない）
+  if (!['/index.html', '/three.min.js'].includes(urlPath)) { res.writeHead(404); return res.end('not found'); }
   const file = path.normalize(path.join(PUBLIC, urlPath));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
   fs.readFile(file, (err, data) => {
@@ -31,7 +33,7 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(file);
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
     // ライブラリ等は1週間キャッシュ、ページ本体は毎回確認（更新がすぐ届く）
-    headers['Cache-Control'] = urlPath.startsWith('/assets/') ? 'public, max-age=604800' : 'no-cache';
+    headers['Cache-Control'] = urlPath === '/three.min.js' ? 'public, max-age=604800' : 'no-cache';
     // テキスト系はgzip圧縮して転送量を約1/4にする
     const compressible = ['.html', '.js', '.css', '.json'].includes(ext);
     if (compressible && (req.headers['accept-encoding'] || '').includes('gzip')) {
