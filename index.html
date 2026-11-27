@@ -9,15 +9,22 @@
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0e1a; font-family: sans-serif; color:#fff; }
   #game { position:fixed; inset:0; }
   canvas { display:block; }
-  .bar-wrap { position:fixed; left:50%; transform:translateX(-50%); width:min(92vw,560px); z-index:5; }
-  #oppHud { top:10px; }
-  #myHud { bottom:118px; }
+  .bar-wrap { position:fixed; width:min(40vw,250px); z-index:5; }
+  #oppHud { top:10px; right:10px; }
+  #myHud { top:10px; left:10px; }
+  #oppHud .bar-label { flex-direction:row-reverse; }
+  #announce { position:fixed; top:56%; left:50%; transform:translate(-50%,-50%); font-size:clamp(17px,4.4vw,26px); font-weight:bold; text-shadow:0 2px 6px #000; z-index:6; text-align:center; pointer-events:none; white-space:pre-line; color:#fff; }
+  #announce.hurt { color:#ff7a6b; }
+  #announce.counter { color:#ffd94d; }
+  #announce.just { color:#7ae2ff; }
+  .dmgpop.blocked { color:#cfd6e4; font-size:clamp(14px,3.6vw,20px); }
+  .dmgpop.self, .dmgpop.ecounter, .dmgpop.ecdirect { color:#ff8a7a; }
   .bar-label { font-size:12px; text-shadow:0 1px 2px #000; margin-bottom:2px; display:flex; justify-content:space-between; }
   .bar { height:16px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.5); border-radius:8px; overflow:hidden; }
   .bar > div { height:100%; transition:width .15s; }
-  #oppHpFill { background:linear-gradient(90deg,#e33,#f66); width:100%; }
+  #oppHpFill { background:linear-gradient(90deg,#2c4,#6f6); width:100%; }
   #myHpFill { background:linear-gradient(90deg,#2c4,#6f6); width:100%; }
-  #myStamFill { background:linear-gradient(90deg,#da2,#fd6); width:100%; }
+  #myStamFill { background:linear-gradient(90deg,#28c,#6cf); width:100%; }
   .bar.small { height:10px; margin-top:4px; }
   #centerMsg { position:fixed; top:34%; left:50%; transform:translate(-50%,-50%); font-size:clamp(28px,7vw,54px); font-weight:bold; text-shadow:0 2px 8px #000,0 0 22px rgba(255,200,0,.6); z-index:6; text-align:center; pointer-events:none; white-space:pre-line; }
   .dmgpop { position:fixed; transform:translate(-50%,-50%); font-size:clamp(20px,5.5vw,34px); font-weight:800; color:#fff; text-shadow:0 2px 6px #000,0 0 14px rgba(255,120,0,.55); z-index:6; pointer-events:none; animation:dmgfloat .85s ease-out forwards; }
@@ -29,9 +36,10 @@
   #flash { position:fixed; inset:0; background:rgba(255,0,0,.35); opacity:0; pointer-events:none; z-index:4; transition:opacity .1s; }
   #controls { position:fixed; left:0; right:0; bottom:0; height:108px; z-index:7; display:none; justify-content:space-between; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
   .cgroup { display:flex; gap:8px; }
-  .cbtn { width:64px; height:64px; border-radius:50%; border:2px solid rgba(255,255,255,.6); background:rgba(20,24,44,.75); color:#fff; font-size:13px; font-weight:bold; touch-action:none; user-select:none; }
+  .cbtn { width:70px; height:70px; border-radius:18px; border:2px solid rgba(255,255,255,.35); background:rgba(16,24,48,.85); color:#fff; font-size:13px; font-weight:bold; touch-action:none; user-select:none; line-height:1.3; }
   .cbtn:active { background:rgba(90,110,200,.85); }
-  .cbtn.guard { width:72px; height:72px; background:rgba(30,60,40,.8); }
+  .cbtn.punch { background:rgba(122,22,22,.88); border-color:rgba(255,150,150,.4); }
+  .cbtn.guard { width:76px; height:76px; }
   .overlay { position:fixed; inset:0; background:rgba(5,8,20,.88); z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; }
   .overlay h1 { margin:0; font-size:clamp(26px,6vw,40px); }
   .overlay p { margin:0; font-size:14px; line-height:1.7; color:#cdd; }
@@ -61,7 +69,7 @@
 <div id="flash"></div>
 
 <div class="bar-wrap" id="oppHud">
-  <div class="bar-label"><span>あいて</span><span id="oppHpNum"></span></div>
+  <div class="bar-label"><span id="oppName">あいて</span><span id="oppHpNum"></span></div>
   <div class="bar"><div id="oppHpFill"></div></div>
 </div>
 <div class="bar-wrap" id="myHud">
@@ -70,19 +78,20 @@
   <div class="bar small"><div id="myStamFill"></div></div>
 </div>
 <div id="subMsg"></div>
+<div id="announce"></div>
 <div id="warnBanner" class="hidden"><span id="warnMain"></span><div id="warnSub"></div></div>
 <div id="centerMsg"></div>
 <div id="dizzyStars" class="hidden">✨⭐✨</div>
 
 <div id="controls">
   <div class="cgroup">
-    <button class="cbtn" id="btnDL">◀ よけ</button>
-    <button class="cbtn" id="btnPL">左<br>パンチ</button>
+    <button class="cbtn" id="btnDL">◀◀<br>左よけ</button>
+    <button class="cbtn punch" id="btnPL">🥊<br>左パンチ</button>
   </div>
-  <button class="cbtn guard" id="btnG">ガード</button>
+  <button class="cbtn guard" id="btnG">🛡️<br>守る</button>
   <div class="cgroup">
-    <button class="cbtn" id="btnPR">右<br>パンチ</button>
-    <button class="cbtn" id="btnDR">よけ ▶</button>
+    <button class="cbtn punch" id="btnPR">🥊<br>右パンチ</button>
+    <button class="cbtn" id="btnDR">▶▶<br>右よけ</button>
   </div>
 </div>
 
@@ -148,7 +157,6 @@ const GUARD_MUL = 0.1, JUST_WINDOW = 150, JUST_TIME = 1000, JUST_MUL = 3;
 // ===== 状態 =====
 let ws = null, myIdx = -1, roomCode = '';
 let cpuMode = false, randomWaiting = false, cpuTimer = null;
-const bot = { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} };
 let oppMaxHp = MAXHP, soloMode = false, soloLevel = 1, gameMode = null;
 let myMaxHp = MAXHP, myMaxStam = MAXSTAM, testMode = false;
 let playerCounterMul = 3; // 自分のカウンター倍率（スペース版：通常3倍、まさる戦は4.5倍）
@@ -160,62 +168,484 @@ function dodgeCd() { return gloveType === 'speed' ? 180 : DODGE_CD; }
 function stamCap() { return myMaxStam + (gloveType === 'stamina' ? 30 : 0); }
 // コンボ（連続ヒット）管理：攻撃側ごとに保持
 let comboMe = { n: 0, last: -99999 }, comboOpp = { n: 0, last: -99999 };
-let botCfg = { intMin: 480, intVar: 420, dodgeP: 0.55, guardCum: 0.80, power: PUNCH_POWER, feintP: 0, burst: 0, windup: 280, counterP: 0.85 };
-// 敵のHP・攻撃力・カウンター反撃率（スペース版 FIGHTERS の数式そのまま）
-function fighterStats(L, mode) {
-  const boss10 = L % 10 === 0, boss5 = L % 5 === 0;
-  if (mode === 'challenge' || L > 50) {
+// ===== 1人用エンジン（スペース版 3dbokusingu のルール・コードを移植） =====
+const ATTACKS = [
+  { id: 'hookL', name: '左フック！', side: 'R', dmgMul: 1.0 },
+  { id: 'straightR', name: '右ストレート！', side: 'L', dmgMul: 1.1 },
+  { id: 'upper', name: 'アッパー！', side: 'C', dmgMul: 1.45 }
+];
+const EPI = ['疾風の','鉄拳の','笑わない','燃える','冷徹な','暴走','鋼の','影の','雷鳴の','炎の','氷の','不屈の','狂気の','静かなる','荒波の','黄金の'];
+const NM = ['ケンジ','リョウタ','ダイチ','ソウマ','カイト','レン','ユウキ','タクミ','ショウ','ハルト','イツキ','ゴロウ','テツヤ','マサト','ジン','カズヤ'];
+const TEND = ['重い一撃が得意','手数が多い','ガードが固い','フェイント好き','カウンター狙い','粘り強い'];
+const CEPI = ['深淵の','煉獄の','虚無の','災厄の','混沌の','終焉の','血塗られた','呪縛の'];
+const CNM = ['アザゼル','ベルゼ','ガロウ','ザラキ','モルグ','ヴェノム','カオス','ルシフ','バアル','ディアブロ'];
+const CTEND = ['人智を超えた速さ','攻撃が一切読めない','ガード不能級の重さ','無限の体力','絶望の連撃','すべてを見透かす'];
+function hslC(h, s, l) { return new THREE.Color().setHSL(h, s, l).getHex(); }
+function fighterDef(L, mode) {
+  if (mode === 'challenge') {
     const c = L - 50;
+    const isMon = L >= 90;
+    const gloveScale = L >= 100 ? 2.0 : L >= 96 ? 1.8 : L >= 93 ? 1.65 : L >= 90 ? 1.5 : 1;
+    const horns = L >= 93, wings = L >= 96;
+    const monCols = [0x4c1d95, 0x7f1d2e, 0x1a1a22, 0x581c87, 0x450a0a];
+    const hue2 = ((L * 31) % 360) / 360;
+    const boss5 = c % 5 === 0, boss10 = c % 10 === 0;
     const steps = L >= 54 ? Math.floor((L - 54) / 3) + 1 : 0;
-    const hpBase = c <= 3 ? (715 + c * 13) : (754 + (c - 3) * 8.8);
-    const gs = L >= 100 ? 2.0 : L >= 96 ? 1.8 : L >= 93 ? 1.65 : L >= 90 ? 1.5 : 1;
+    const hpBase = c <= 3 ? 715 + c * 13 : 754 + (c - 3) * 8.8;
+    let pgap = Math.max(0.42, 0.62 - c * 0.004);
+    if (steps > 0) pgap = Math.max(0.28, pgap - steps * 0.0075);
     return {
+      name: (L === 100 ? '魔王' : CEPI[(L * 5) % CEPI.length]) + CNM[(L * 3 + 1) % CNM.length],
+      trait: isMon ? '魔族化した強敵。人間の動きではない' : CTEND[L % CTEND.length],
+      color: isMon ? monCols[L % 5] : hslC(hue2, boss10 ? 0.8 : 0.6, boss10 ? 0.42 : 0.4),
+      trunk: isMon ? 0x120812 : hslC(hue2, 0.55, 0.22),
       hp: Math.round(hpBase * (boss10 ? 1.2 : boss5 ? 1.1 : 1)),
-      dmg: Math.round((37 + c * 0.30 + (boss10 ? 2 : boss5 ? 1 : 0) + (gs > 1 ? (gs - 1) * 9 : 0) + steps * 0.45) * 10) / 10,
-      counter: Math.min(0.97, 0.92 + c * 0.001)
+      dmg: Math.round((37 + c * 0.30 + (boss10 ? 2 : boss5 ? 1 : 0) + (gloveScale > 1 ? (gloveScale - 1) * 9 : 0) + steps * 0.45) * 10) / 10,
+      tele: Math.max(0.20, 0.30 - c * 0.002), punchGap: pgap,
+      speed: Math.min(2.6, 1.9 + c * 0.014 + steps * 0.01),
+      guard: Math.min(0.85, 0.72 + c * 0.0025), slip: Math.min(0.80, 0.68 + c * 0.0024),
+      counter: Math.min(0.97, 0.92 + c * 0.001), feint: Math.min(0.65, 0.5 + c * 0.003),
+      scale: L === 100 ? 1.38 : boss10 ? 1.2 : boss5 ? 1.12 : isMon ? 1.08 : 0.98 + ((L * 11) % 10) * 0.014,
+      gloveScale, horns, wings, monster: isMon, idx: L - 1
     };
   }
   if (L <= 5) {
-    return [
-      { hp: 125, dmg: 10, counter: 0.38 }, { hp: 138, dmg: 11, counter: 0.68 },
-      { hp: 168, dmg: 13, counter: 0.66 }, { hp: 182, dmg: 15, counter: 0.76 },
-      { hp: 218, dmg: 17, counter: 0.85 }
+    const B = [
+      { name: '新人タケシ', color: 0x3f9e4d, trunk: 0x2c6e37, hp: 125, dmg: 10, tele: 0.85, punchGap: 1.9, speed: 0.9, guard: 0.42, slip: 0.38, counter: 0.38, feint: 0, trait: 'ボクシング部1年。勢いだけは一丁前' },
+      { name: '速攻のハヤト', color: 0x2e6fd8, trunk: 0x1d4c99, hp: 138, dmg: 11, tele: 0.70, punchGap: 1.55, speed: 1.25, guard: 0.48, slip: 0.66, counter: 0.68, feint: 0, trait: 'とにかく速い。目で追うな、感でよけろ' },
+      { name: '鉄壁のゴウ', color: 0x8a8f96, trunk: 0x565b61, hp: 168, dmg: 13, tele: 0.74, punchGap: 1.65, speed: 1.0, guard: 0.78, slip: 0.44, counter: 0.66, feint: 0, trait: 'ガードが異常に固い。攻撃の直後がチャンス' },
+      { name: '猛牛マサル', color: 0xd8722c, trunk: 0x99501a, hp: 182, dmg: 15, tele: 0.60, punchGap: 1.30, speed: 1.1, guard: 0.5, slip: 0.5, counter: 0.76, feint: 0, trait: '重い一撃。当たれば吹っ飛ぶ' },
+      { name: '王者レオン', color: 0xd8b62e, trunk: 0x8a6d14, hp: 218, dmg: 17, tele: 0.48, punchGap: 1.05, speed: 1.45, guard: 0.55, slip: 0.58, counter: 0.85, feint: 0.38, trait: '学生王者。フェイントとカウンターの達人' }
     ][L - 1];
+    return Object.assign({ scale: 1, gloveScale: 1, horns: false, wings: false, monster: false, idx: L - 1 }, B);
   }
   const n = L - 5;
+  const hue = ((L * 47) % 360) / 360;
+  const boss5 = L % 5 === 0, boss10 = L % 10 === 0;
   return {
+    name: (boss10 ? '覇王' : EPI[(L * 7) % EPI.length]) + NM[(L * 5 + 3) % NM.length],
+    trait: TEND[L % TEND.length],
+    color: hslC(hue, boss10 ? 0.85 : 0.55, boss10 ? 0.5 : 0.45), trunk: hslC(hue, 0.5, 0.27),
     hp: Math.round((218 + n * 8.5) * (boss10 ? 1.18 : boss5 ? 1.08 : 1)),
     dmg: Math.round((17 + n * 0.38 + (boss10 ? 2 : boss5 ? 1 : 0)) * 10) / 10,
-    counter: Math.min(0.92, 0.85 + n * 0.0016)
+    tele: Math.max(0.30, 0.48 - n * 0.004), punchGap: Math.max(0.62, 1.05 - n * 0.0095),
+    speed: Math.min(2.0, 1.45 + n * 0.012), guard: Math.min(0.80, 0.55 + n * 0.0055),
+    slip: Math.min(0.72, 0.58 + n * 0.003), counter: Math.min(0.92, 0.85 + n * 0.0016),
+    feint: Math.min(0.55, 0.38 + n * 0.004),
+    scale: boss10 ? 1.16 : boss5 ? 1.1 : 0.96 + ((L * 13) % 10) * 0.016,
+    gloveScale: 1, horns: false, wings: false, monster: false, idx: L - 1
   };
 }
-function botCfgForLevel(L) {
-  const t = (L - 1) / 49;
-  const dodgeP = 0.05 + 0.50 * t;
-  const st = fighterStats(L, 'normal');
-  return {
-    intMin: Math.round(1250 - 770 * t), intVar: Math.round(500 - 80 * t),
-    dodgeP, guardCum: dodgeP + 0.05 + 0.20 * t,
-    power: st.dmg, hp: st.hp, counterP: st.counter, feintP: 0, burst: 0,
-    windup: Math.round(540 - 290 * t)
-  };
-}
-function botCfgForChallenge(L) {
-  const u = (L - 50) / 50;
-  const dodgeP = 0.55 + 0.20 * u;
-  const st = fighterStats(L, 'challenge');
-  return {
-    intMin: Math.round(480 - 130 * u), intVar: Math.round(420 - 120 * u),
-    dodgeP, guardCum: Math.min(0.97, dodgeP + 0.25 + 0.10 * u),
-    power: st.dmg, hp: st.hp, counterP: st.counter, feintP: 0, burst: 0,
-    windup: Math.round(300 - 60 * u)
-  };
-}
-const BOSSES = [
-  { name: 'スーパーまさる', hp: 200, counterMulP: 4.5, cfg: { intMin: 430, intVar: 260, dodgeP: 0.68, guardCum: 0.82, power: 14, counterP: 0.85, feintP: 0, burst: 0, windup: 300 } },
-  { name: '体力魔神たけし', hp: 1200, counterMulP: 3, cfg: { intMin: 560, intVar: 300, dodgeP: 0.35, guardCum: 0.60, power: 10, counterP: 0.55, feintP: 0, burst: 2, windup: 400 } },
-  { name: 'チャンピョン ザグレブ', hp: 1800, counterMulP: 3, cfg: { intMin: 400, intVar: 240, dodgeP: 0.60, guardCum: 0.85, power: 25, counterP: 0.90, feintP: 0.5, burst: 0, windup: 280 } }
+const BOSS_DEFS = [
+  { name: 'スーパーまさる', trait: '猛牛マサルの真の姿。空振りは即カウンターで返される', color: 0xd8722c, trunk: 0x99501a, hp: 200, dmg: 14, tele: 0.26, punchGap: 0.05, speed: 1.7, guard: 0.62, slip: 0.62, counter: 0.85, feint: 0.3, scale: 1.0, gloveScale: 1.0, horns: false, wings: false, monster: false, counterMul: 4.5, counterWindow: 0.9, counterFullSlip: true, firstGap: 0.5, superHard: true, idx: 100 },
+  { name: '体力魔神たけし', trait: '新人タケシの最終形態。HP1200。当たった攻撃は連撃で返ってくる', color: 0x3f9e4d, trunk: 0x1e4d2a, hp: 1200, dmg: 10, tele: 0.65, punchGap: 0.85, speed: 0.95, guard: 0.4, slip: 0.3, counter: 0.55, feint: 0, scale: 1.38, gloveScale: 1.35, horns: false, wings: false, monster: false, comboMax: 3, comboTele: 0.42, comboGap: 0.10, recoverTime: 0.22, slipDur: 0.5, slipSpdMul: 0.55, superHard: true, idx: 101 },
+  { name: 'チャンピョン ザグレブ', trait: '世界王者。角と翼を持つ化け物。すべてが規格外', color: 0x7f1d2e, trunk: 0x120812, hp: 1800, dmg: 25, tele: 0.38, punchGap: 0.45, speed: 1.9, guard: 0.66, slip: 0.7, counter: 0.9, feint: 0.55, scale: 1.5, gloveScale: 2.1, horns: true, wings: true, monster: true, counterWindow: 2.2, superHard: true, idx: 102 }
 ];
+const BOSSES = BOSS_DEFS.map(d => ({ name: d.name, hp: d.hp }));
+let F = null, soloActive = false, cpuFallback = false;
+const E = { state: 'idle', t: 0, atkTimer: 1.4, atk: null, stunDmg: 0, stunWindow: 0, x: 0, targetX: 0, stepT: 0, recoil: 0, recoilHead: 0, downT: 0, slipT: 0, slipDir: 0, slipKind: 0, slipDur: 0.36, chain: 0, chainT: 0, stunImmune: 0, teleTotal: 1, feinted: false, comboLeft: 0, isCounter: false, counterMul: 1.5, hp: 0 };
+const SG = { time: 0, pHP: 130, pMax: 130, pStam: 100, maxStam: 100, exhausted: false, counter: false, counterT: 0, justT: 0, justBoost: false, guarding: false, guardStartMs: 0, dodgeDir: 0, dodgeT: 0, dodgeCD: 0, dodgeMark: false, wrongSide: false, lastDodgeDir: 0, combo: 0, comboLastT: -99, punchTimes: [], recentDmg: 0, wobbleT: 0, freeze: 0, slowmo: 0, shake: 0, flashGT: 0, blockHint: false, punchL: { t: 1, cd: 0, hitDone: true }, punchR: { t: 1, cd: 0, hitDone: true } };
+function gloveStats() { const s = { pow: 50, spd: 50, stam: 50 }; s[gloveType === 'power' ? 'pow' : gloveType === 'speed' ? 'spd' : 'stam'] = 60; return s; }
+function powMul() { return Math.min(2.2, Math.max(0.4, gloveStats().pow / 50)); }
+function spdMul() { return Math.min(1.8, Math.max(0.6, gloveStats().spd / 50)); }
+function stamMul() { return Math.min(2, Math.max(0.5, gloveStats().stam / 50)); }
+function punchCooldown() { const base = (SG.exhausted ? 0.85 : 0.3) + (SG.wobbleT > 0 ? 0.35 : 0); return base / spdMul(); }
+function enemyCounterMul() { return 1.5; }
+function playerPunching() { return SG.punchL.t < 1 || SG.punchR.t < 1; }
+let announceTimer = 0;
+function announce(txt, kind) {
+  const el = $('announce');
+  el.textContent = txt;
+  el.className = kind || '';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { el.textContent = ''; }, 950);
+}
+function showTelegraph(atk) {
+  const hint = atk.side === 'L' ? '右によけろ！' : atk.side === 'R' ? '左によけろ！' : 'どちらかによけろ！';
+  showWarn(atk.name, hint);
+}
+function hideTelegraph() { hideWarn(); }
+function mashLevel() {
+  let n = 0; const t = SG.time;
+  for (let i = SG.punchTimes.length - 1; i >= 0; i--) { if (t - SG.punchTimes[i] <= 2.5) n++; else break; }
+  return n;
+}
+function maybeCounter(kind) {
+  if (!started || finished) return false;
+  if (E.state !== 'idle' && E.state !== 'guard' && E.state !== 'hit') return false;
+  const tt = Math.max(0, Math.min(1, (F.counter - 0.35) / 0.6));
+  let s = tt * tt * (3 - 2 * tt);
+  if (F.superHard) s = Math.max(s, 0.75);
+  const base = kind === 'slip' ? 0.08 + 0.70 * s : kind === 'block' ? 0.04 + 0.42 * s : 0.10 + 0.60 * s;
+  const p = Math.min(0.88, base + Math.min(0.08, mashLevel() * 0.02));
+  if (Math.random() >= p) return false;
+  E.atk = ATTACKS[Math.floor(Math.random() * ATTACKS.length)];
+  if (F.idx < 1 && E.atk.id === 'upper') E.atk = ATTACKS[1];
+  E.isCounter = true;
+  E.counterMul = enemyCounterMul();
+  E.state = 'telegraph';
+  E.t = Math.max(0.3, F.tele * 0.55) * (0.9 + Math.random() * 0.2);
+  E.teleTotal = E.t; E.feinted = true;
+  SG.dodgeMark = false; SG.wrongSide = false; SG.lastDodgeDir = 0; SG.dodgeCD = 0;
+  showTelegraph(E.atk);
+  return true;
+}
+function judgeDodge(dir) {
+  if (!E.atk) return;
+  const need = E.atk.side === 'L' ? 1 : E.atk.side === 'R' ? -1 : 0;
+  if ((E.atk.side === 'L' && dir === -1) || (E.atk.side === 'R' && dir === 1)) {
+    SG.wrongSide = true; SG.dodgeMark = false;
+  } else {
+    SG.wrongSide = false;
+    if (need === 0 || dir === need) SG.dodgeMark = true;
+  }
+}
+function enemyDown() {
+  if (E.hp <= 0 && started && !finished) { E.state = 'down'; E.downT = 0; hideTelegraph(); finishMatch(true); }
+}
+function hurtPlayer(atk, mul, isEnemyCounter, ecDirect) {
+  const wrong = (mul || 1) > 1 && !isEnemyCounter;
+  let dmg = Math.round(F.dmg * atk.dmgMul * (0.9 + Math.random() * 0.25) * (mul || 1));
+  const guarded = SG.guarding;
+  const justGuard = guarded && SG.guardStartMs > 0 && (performance.now() - SG.guardStartMs) <= 150;
+  if (justGuard) dmg = 0;
+  else if (guarded) dmg = Math.max(1, Math.round(dmg * 0.10));
+  SG.pHP = Math.max(0, SG.pHP - dmg);
+  SG.shake = justGuard ? 0.15 : guarded ? 0.3 : ((wrong || isEnemyCounter) ? 0.95 : 0.55);
+  if (!justGuard) flash();
+  if (justGuard) {
+    sfx.just(); SG.flashGT = 1;
+    SG.justT = 1.0; SG.justBoost = true;
+    showDmgPopup(0, 'just');
+    announce('ジャストガード！', 'just');
+  } else {
+    sfx.hit();
+    if (guarded) { sfx.guard(); showDmgPopup(dmg, 'blocked'); }
+    else if (isEnemyCounter && ecDirect) showDmgPopup(dmg, 'ecdirect');
+    else if (isEnemyCounter) showDmgPopup(dmg, 'ecounter');
+    else showDmgPopup(dmg, 'self');
+    if (guarded && isEnemyCounter) announce('敵カウンターをガード！ダメージ1/10 -' + dmg);
+    else if (guarded) announce('ガード！ダメージ1/10 -' + dmg);
+    else if (isEnemyCounter && ecDirect) announce('敵カウンター直撃！ダメージ2倍 -' + dmg, 'hurt');
+    else if (isEnemyCounter) announce('敵のカウンター！ -' + dmg, 'hurt');
+    else if (wrong) announce('同側よけで直撃！ダメージ1.5倍 -' + dmg, 'hurt');
+    else announce('被弾！ -' + dmg, 'hurt');
+  }
+  if (!guarded) SG.recentDmg += dmg;
+  if (!guarded && (dmg >= 15 || SG.recentDmg >= 30 || (SG.pHP <= SG.pMax * 0.3 && dmg >= 8)) && SG.pHP > 0) {
+    SG.wobbleT = Math.min(3, Math.max(SG.wobbleT, 2.2 + Math.random() * 0.8));
+    setTimeout(() => { if (SG.wobbleT > 0 && started && !finished) announce('フラフラ…！', 'hurt'); }, 550);
+  }
+  if (SG.counter) SG.counter = false;
+  if (SG.pHP <= 0 && started && !finished) finishMatch(false);
+}
+function resolvePlayerHit(side) {
+  if (E.state === 'down' || !started || finished) return;
+  const P = side < 0 ? SG.punchL : SG.punchR;
+  if (E.state === 'punch' && E.atk && !SG.counter) {
+    const needT = E.atk.side === 'L' ? 1 : E.atk.side === 'R' ? -1 : 0;
+    const dodgedNow = (SG.dodgeT > 0 && (needT === 0 || SG.dodgeDir === needT));
+    if (!dodgedNow) {
+      announce('相打ち！相手が優先！', 'hurt');
+      const ecDirectAI = E.isCounter && !SG.wrongSide && !SG.guarding;
+      hurtPlayer(E.atk, (SG.wrongSide ? 1.5 : 1) * (E.isCounter ? (ecDirectAI ? 2 : (E.counterMul || 1.5)) : 1), E.isCounter, ecDirectAI);
+      SG.wrongSide = false;
+      E.state = 'recover'; E.t = 0.35; E.atk = null; E.isCounter = false;
+      return;
+    }
+  }
+  if (E.state === 'idle' || E.state === 'guard') {
+    const slipBase = E.state === 'guard' ? F.slip * 0.55 : F.slip;
+    const slipP = Math.min(0.78, slipBase + mashLevel() * 0.04 + (SG.counter && !F.counterFullSlip ? -0.12 : 0));
+    if (Math.random() < slipP) {
+      E.slipT = (F.slipDur || 0.36); E.slipDur = E.slipT;
+      const slipDist = 0.34 + F.slip * 0.2;
+      const slipDir = Math.abs(E.x) > 0.28 ? -Math.sign(E.x) : (Math.random() < 0.5 ? -1 : 1);
+      E.targetX = Math.max(-0.55, Math.min(0.55, E.x + slipDir * slipDist));
+      E.slipDir = Math.sign(E.targetX - E.x) || slipDir;
+      E.slipKind = Math.floor(Math.random() * 3);
+      if (E.state === 'guard') { E.state = 'idle'; E.atkTimer = Math.min(E.atkTimer, 0.5); }
+      announce('かわされた！'); sfx.miss();
+      if (SG.exhausted) P.cd = Math.max(P.cd, 0.55);
+      maybeCounter('slip');
+      return;
+    }
+  }
+  let base = (9 + Math.random() * 4) * powMul();
+  if (SG.exhausted) base *= 0.22;
+  const isCounter = SG.counter, isStun = E.state === 'stunned';
+  let justMul = 1;
+  if (SG.justBoost && SG.justT > 0) { justMul = 3; SG.justBoost = false; SG.justT = 0; }
+  if (E.state === 'guard' && !isStun) {
+    const bd = Math.max(1, Math.round(base * 0.06 * justMul));
+    E.hp = Math.max(0, E.hp - bd);
+    showDmgPopup(bd, 'blocked'); sfx.guard(); E.recoil = Math.max(E.recoil, 0.2);
+    if (isCounter) SG.counter = false;
+    if (!SG.blockHint) { SG.blockHint = true; announce('ガードが固い！攻撃の直後を狙え'); }
+    maybeCounter('block');
+    enemyDown(); return;
+  }
+  if (SG.time - SG.comboLastT <= 0.1) SG.combo++; else SG.combo = 1;
+  SG.comboLastT = SG.time;
+  const comboMul = SG.combo >= 3 ? 2 : 1;
+  const dmg = Math.round(base * (isCounter ? (F.counterMul || 3) : 1) * (isStun ? 1.35 : 1) * comboMul * justMul);
+  E.comboLeft = 0;
+  E.hp = Math.max(0, E.hp - dmg);
+  showDmgPopup(dmg, isCounter ? 'big' : (justMul > 1 ? 'justhit' : (comboMul > 1 ? 'combo' : '')));
+  if (SG.combo >= 3) announce(SG.combo + 'コンボ！', 'counter');
+  sfx.hit();
+  E.recoil = isCounter ? 1 : 0.6; E.recoilHead = isCounter ? 1 : 0.6;
+  SG.shake = Math.max(SG.shake, isCounter ? 0.35 : 0.16);
+  const wasPunch = E.state === 'punch';
+  if (isCounter) { SG.counter = false; SG.freeze = 0.09; SG.flashGT = 1; announce('カウンター炸裂！', 'counter'); }
+  if (wasPunch) { E.state = 'hit'; E.t = 0.3; E.atk = null; E.isCounter = false; enemyDown(); return; }
+  if (!isStun) {
+    E.chain++; E.chainT = 1.4;
+    let stunnedNow = false;
+    if (E.stunImmune <= 0) {
+      E.stunDmg += dmg * (gameMode === 'challenge' ? 1.2 : 1); E.stunWindow = 2.2;
+      const threshold = 30 + Math.min(25, F.idx * 1.2);
+      if ((E.stunDmg >= threshold || dmg >= 20) && E.hp > 0) {
+        E.state = 'stunned'; E.t = gameMode === 'challenge' ? 2.6 : 2.1; E.stunDmg = 0; E.chain = 0; hideTelegraph();
+        announce(dmg >= 20 ? '相手がフラフラ！連打チャンス！' : '怯んだ！連打チャンス！', 'counter'); sfx.just();
+        stunnedNow = true;
+      }
+    }
+    if (!stunnedNow) {
+      const chainLimit = F.idx === 0 ? 5 : 3;
+      if (E.chain >= chainLimit) { E.chain = 0; if (!maybeCounter('chain')) { E.state = 'hit'; E.t = 0.2; } }
+      else if (E.state === 'telegraph') { if (dmg >= 10 && Math.random() < 0.3) { E.state = 'idle'; E.atkTimer = 0.7; hideTelegraph(); } }
+      else if (E.state !== 'stunned') { E.state = 'hit'; E.t = 0.28; }
+    }
+  }
+  enemyDown();
+}
+let strikeQueued = false;
+function enemyStrikeSoon() {
+  if (!strikeQueued) { strikeQueued = true; setTimeout(() => { strikeQueued = false; if (E.state === 'punch' && started && !finished) enemyStrike(); }, 110); }
+}
+function enemyStrike() {
+  const atk = E.atk; if (!atk) return;
+  const wasEnemyCounter = !!E.isCounter;
+  const ecMul = wasEnemyCounter ? (E.counterMul || 1.5) : 1;
+  E.isCounter = false;
+  const need = atk.side === 'L' ? 1 : atk.side === 'R' ? -1 : 0;
+  const wrong = SG.wrongSide && ((atk.side === 'L' && SG.lastDodgeDir === -1) || (atk.side === 'R' && SG.lastDodgeDir === 1));
+  const dodged = (!wrong && (SG.dodgeMark || (SG.dodgeT > 0 && (need === 0 ? true : SG.dodgeDir === need))));
+  SG.dodgeMark = false; SG.wrongSide = false;
+  if (dodged) {
+    E.comboLeft = 0;
+    SG.counter = true; SG.counterT = (F.counterWindow || 1.6); SG.slowmo = 0.85;
+    announce('カウンター！', 'counter'); sfx.just(); SG.flashGT = 1;
+  } else {
+    const wasCombo = E.comboLeft > 0;
+    const ecDirect = wasEnemyCounter && !wrong && !SG.guarding && playerPunching();
+    hurtPlayer(atk, (wrong ? 1.5 : 1) * (wasEnemyCounter ? (ecDirect ? 2 : ecMul) : 1), wasEnemyCounter, ecDirect);
+    if (F.comboMax && SG.pHP > 0) {
+      if (!wasCombo) E.comboLeft = F.comboMax;
+      else E.comboLeft = Math.max(0, E.comboLeft - 1);
+    }
+  }
+}
+function updateEnemy(dt) {
+  const f = F;
+  E.t -= dt;
+  if (E.chainT > 0) { E.chainT -= dt; if (E.chainT <= 0) E.chain = 0; }
+  if (E.stunImmune > 0) E.stunImmune -= dt;
+  if (E.stunWindow > 0) { E.stunWindow -= dt; if (E.stunWindow <= 0) E.stunDmg = 0; }
+  if (E.slipT > 0) E.slipT -= dt;
+  switch (E.state) {
+    case 'idle': {
+      E.stepT -= dt;
+      if (E.stepT <= 0) { E.stepT = 0.5 + Math.random() * 0.8; E.targetX = (Math.random() - 0.5) * 0.68; }
+      E.atkTimer -= dt;
+      if (E.atkTimer <= 0) {
+        const chaining = E.comboLeft > 0;
+        const r = Math.random();
+        const guardP = Math.min(0.8, f.guard + mashLevel() * 0.05);
+        if (!chaining && r < guardP) { E.state = 'guard'; E.t = 0.75 + Math.random() * 0.65; }
+        else {
+          E.atk = ATTACKS[Math.floor(Math.random() * ATTACKS.length)];
+          if (F.idx < 1 && E.atk.id === 'upper') E.atk = ATTACKS[1];
+          E.isCounter = false;
+          E.state = 'telegraph'; E.t = (chaining && f.comboTele ? f.comboTele : f.tele) * (0.9 + Math.random() * 0.25);
+          E.teleTotal = E.t; E.feinted = false;
+          SG.dodgeMark = false; SG.wrongSide = false; SG.lastDodgeDir = 0; SG.dodgeCD = 0;
+          showTelegraph(E.atk);
+          if (chaining) announce('連続攻撃！', 'hurt');
+        }
+      }
+      break;
+    }
+    case 'guard': if (E.t <= 0) { E.state = 'idle'; E.atkTimer = 0.3 + Math.random() * 0.4; } break;
+    case 'telegraph': {
+      if (!E.feinted && f.feint > 0 && E.atk && E.t <= E.teleTotal * 0.55 && E.t > 0.12) {
+        E.feinted = true;
+        if (Math.random() < f.feint) {
+          const pool = ATTACKS.filter(a => a.id !== E.atk.id && !(F.idx < 1 && a.id === 'upper'));
+          if (pool.length) {
+            E.atk = pool[Math.floor(Math.random() * pool.length)];
+            E.t = Math.max(E.t, 0.70);
+            E.teleTotal = Math.max(E.teleTotal, E.t);
+            SG.dodgeCD = 0;
+            if (SG.lastDodgeDir !== 0) judgeDodge(SG.lastDodgeDir);
+            else { SG.dodgeMark = false; SG.wrongSide = false; }
+            showTelegraph(E.atk);
+            sfx.miss();
+          }
+        }
+      }
+      if (E.t <= 0) { E.state = 'punch'; E.t = 0.34; hideTelegraph(); enemyStrikeSoon(); }
+      break;
+    }
+    case 'punch': if (E.t <= 0) { E.state = 'recover'; E.t = E.comboLeft > 0 ? 0.12 : (f.recoverTime != null ? f.recoverTime : 0.30); } break;
+    case 'recover': if (E.t <= 0) { E.state = 'idle'; E.atkTimer = E.comboLeft > 0 ? (f.comboGap != null ? f.comboGap : 0.08) : f.punchGap * (0.55 + Math.random() * 0.6); } break;
+    case 'hit': if (E.t <= 0) { E.state = 'idle'; E.atkTimer = Math.max(E.atkTimer, 0.25); } break;
+    case 'stunned': if (E.t <= 0) { E.state = 'idle'; E.atkTimer = 0.8; E.stunImmune = 6; } break;
+    case 'down': E.downT += dt; break;
+  }
+  if (E.slipT <= 0) E.targetX *= Math.max(0, 1 - dt * 0.9);
+  const spd = (2.2 + f.slip * 1.2) * f.speed * (E.slipT > 0 ? 2.4 * (f.slipSpdMul || 1) : 1);
+  E.x += (E.targetX - E.x) * Math.min(1, dt * spd);
+  E.x = Math.max(-0.55, Math.min(0.55, E.x));
+}
+function soloPunch(side) {
+  if (SG.guarding) return;
+  const P = side < 0 ? SG.punchL : SG.punchR;
+  if (P.cd > 0 || P.t < 1) return;
+  if (SG.pStam < Math.max(3, SG.maxStam * 0.06)) { announce('息切れ…！', 'hurt'); return; }
+  P.t = 0; P.cd = punchCooldown(); P.hitDone = false;
+  SG.punchTimes.push(SG.time);
+  SG.pStam = Math.max(0, SG.pStam - 16);
+  if (SG.pStam <= SG.maxStam * 0.25) SG.exhausted = true;
+  sfx.miss();
+}
+function soloDodge(dir) {
+  if (SG.dodgeCD > 0) return;
+  SG.dodgeDir = dir; SG.dodgeT = 0.38;
+  SG.dodgeCD = (SG.wobbleT > 0 ? 0.31 : 0.225) / spdMul();
+  SG.lastDodgeDir = dir;
+  judgeDodge(dir);
+}
+function animatePlayerGlovesSolo() {
+  [['L', myGloveL, SG.punchL, -1], ['R', myGloveR, SG.punchR, 1]].forEach(([k, g, P, side]) => {
+    const home = GLOVE_HOME[k];
+    if (P.t < 1) {
+      const kk = Math.sin(P.t * Math.PI);
+      g.position.set(home.x - side * kk * 0.14 + E.x * kk * 0.5, home.y + kk * 0.12, home.z - kk * 0.85);
+      g.rotation.x = 0.25 - kk * 0.35;
+    } else if (SG.guarding) {
+      g.position.set(home.x * 1.3, home.y - 0.06, home.z + 0.1);
+      g.rotation.x = 0.25;
+    } else {
+      const idle = Math.sin(SG.time * 2 + (side > 0 ? 1.4 : 0)) * 0.012;
+      g.position.set(home.x + (SG.dodgeT > 0 ? SG.dodgeDir * 0.1 : 0), home.y + idle - (SG.wobbleT > 0 ? 0.16 : 0), home.z);
+      g.rotation.x = 0.25 + (SG.wobbleT > 0 ? 0.45 : 0);
+    }
+  });
+}
+function animateEnemySolo(now, rawDt) {
+  const o = oppModel; if (!o || !F) return;
+  const t = SG.time, f = F;
+  if (E.state === 'down') E.downT += rawDt;
+  E.recoil *= Math.pow(0.88, rawDt * 60); E.recoilHead *= Math.pow(0.88, rawDt * 60);
+  const downK = E.state === 'down' ? Math.min(1, E.downT * 1.6) : 0;
+  const slipDurA = E.slipDur || 0.36;
+  const slipK = E.slipT > 0 ? Math.sin(Math.min(1, Math.max(0, (slipDurA - E.slipT) / slipDurA)) * Math.PI) : 0;
+  o.position.x = E.x;
+  o.position.y = (E.state === 'down' ? -downK * 0.85 : Math.abs(Math.sin(t * 2.4 * f.speed)) * 0.03) - (E.slipKind === 1 ? slipK * 0.24 : slipK * 0.04);
+  o.position.z = E.recoil * 0.22 - downK * 0.5;
+  o.rotation.x = -downK * 1.45 + E.recoil * 0.18;
+  o.rotation.z = Math.sin(t * 1.3) * 0.03 + (E.state === 'stunned' ? Math.sin(t * 9) * 0.05 : 0) + (E.slipDir || 0) * slipK * (E.slipKind === 0 ? 0.42 : 0.18);
+  const hg = o.userData.headG;
+  if (hg) { hg.rotation.x = E.recoilHead * 0.55 + (E.state === 'stunned' ? 0.3 : 0); hg.rotation.z = E.state === 'stunned' ? Math.sin(t * 7) * 0.12 : Math.sin(t * 1.3) * 0.06; }
+  const torso = o.userData.torso;
+  if (torso) torso.rotation.y *= 0.8;
+  const aL = o.userData.gloveR, aR = o.userData.gloveL; // aL=相手の左腕（画面右）, aR=相手の右腕（画面左）
+  let tL = { rx: -0.9, rz: 0.25, x: 0.3 }, tR = { rx: -0.9, rz: -0.25, x: -0.3 };
+  let zL = 0, zR = 0, yOffR = 0;
+  if (E.state === 'guard') { tL = { rx: -1.5, rz: 0.75, x: 0.12 }; tR = { rx: -1.5, rz: -0.75, x: -0.12 }; }
+  if (E.state === 'stunned') { tL = { rx: -0.2, rz: 0.7, x: 0.55 }; tR = { rx: -0.2, rz: -0.7, x: -0.55 }; }
+  if (E.state === 'telegraph' && E.atk) {
+    const w = 1 - Math.max(0, E.t) / (E.teleTotal || 1);
+    if (E.atk.id === 'hookL') tL = { rx: -0.4 - w * 0.4, rz: 0.25 + w * 0.85, x: 0.3 + w * 0.25 };
+    if (E.atk.id === 'straightR') { tR = { rx: -0.5 + w * 0.55, rz: -0.25, x: -0.3 }; if (torso) torso.rotation.y = w * 0.3; }
+    if (E.atk.id === 'upper') { tR = { rx: 0.35, rz: -0.3, x: -0.28 }; tL = { rx: 0.35, rz: 0.3, x: 0.28 }; o.position.y -= w * 0.12; }
+  }
+  if (E.state === 'punch' && E.atk) {
+    const pk = Math.sin(Math.min(1, 1 - Math.max(0, E.t) / 0.34) * Math.PI);
+    if (E.atk.id === 'hookL') { tL = { rx: -1.35, rz: 0.9 - pk * 1.15, x: 0.3 }; zL = pk * 1.15; }
+    if (E.atk.id === 'straightR') { tR = { rx: -1.55, rz: 0, x: -0.3 }; zR = pk * 1.45; }
+    if (E.atk.id === 'upper') { tR = { rx: -1.9, rz: -0.15, x: -0.26 }; zR = pk * 1.1; yOffR = -pk * 0.28; }
+  }
+  const apArm = (g, tg, z, yOff) => { if (!g) return; g.rotation.x += (tg.rx - g.rotation.x) * 0.55; g.rotation.z += (tg.rz - g.rotation.z) * 0.55; g.position.x += (tg.x - g.position.x) * 0.4; g.position.y = 1.42 + (yOff || 0); g.position.z = z; };
+  apArm(aL, tL, zL, 0); apArm(aR, tR, zR, yOffR);
+  const pulse = 0.45 + 0.35 * Math.sin(now * 0.018);
+  const gR = o.userData.gloveR, gL = o.userData.gloveL;
+  if (gR && gR.userData.gloveMesh) gR.userData.gloveMesh.material.emissive.setRGB((E.state === 'telegraph' && E.atk && E.atk.id === 'hookL') ? pulse : 0, 0, 0);
+  if (gL && gL.userData.gloveMesh) gL.userData.gloveMesh.material.emissive.setRGB((E.state === 'telegraph' && E.atk && E.atk.id !== 'hookL') ? pulse : 0, 0, 0);
+}
+function soloTick(now, rawDt) {
+  let ts = 1;
+  if (SG.freeze > 0) { SG.freeze -= rawDt; ts = 0.05; }
+  else if (SG.slowmo > 0) { SG.slowmo -= rawDt; ts = 0.35; }
+  const gdt = rawDt * ts;
+  SG.time += gdt;
+  SG.dodgeT = Math.max(0, SG.dodgeT - rawDt);
+  SG.dodgeCD = Math.max(0, SG.dodgeCD - rawDt);
+  SG.punchL.cd -= rawDt; SG.punchR.cd -= rawDt;
+  if (SG.counterT > 0) { SG.counterT -= rawDt; if (SG.counterT <= 0) SG.counter = false; }
+  if (SG.justT > 0) { SG.justT -= rawDt; if (SG.justT <= 0) { SG.justT = 0; SG.justBoost = false; } }
+  if (SG.wobbleT > 0) SG.wobbleT -= rawDt;
+  SG.recentDmg = Math.max(0, SG.recentDmg - rawDt * 9);
+  while (SG.punchTimes.length && SG.time - SG.punchTimes[0] > 3) SG.punchTimes.shift();
+  if (SG.flashGT > 0) { SG.flashGT = 0; flashGreen(); }
+  if (!finished) {
+    [['L', SG.punchL, -1], ['R', SG.punchR, 1]].forEach(([k, P, side]) => {
+      if (P.t < 1) {
+        const speed = (SG.exhausted ? 2.3 : 7.5) * spdMul() * (SG.wobbleT > 0 ? 0.5 : 1);
+        P.t = Math.min(1, P.t + gdt * speed);
+        if (P.t >= 0.42 && !P.hitDone) { P.hitDone = true; if (E.state !== 'down') resolvePlayerHit(side); }
+        if (P.hitDone && SG.guarding) P.t = 1;
+      }
+    });
+    updateEnemy(gdt);
+    let regen = ((SG.punchL.t < 1 || SG.punchR.t < 1) ? 5 : 15) * stamMul() * 1.2;
+    if (E.state === 'stunned') regen *= 4;
+    SG.pStam = Math.min(SG.maxStam, SG.pStam + regen * rawDt);
+    if (SG.exhausted && SG.pStam > SG.maxStam * 0.58) SG.exhausted = false;
+  }
+  me.hp = SG.pHP; me.stam = SG.pStam; opp.hp = Math.max(0, E.hp);
+  updateHud();
+  const dK = SG.dodgeT > 0 ? Math.sin(Math.min(1, 1 - SG.dodgeT / 0.38) * Math.PI) : 0;
+  camera.position.x = SG.dodgeDir * dK * 0.55;
+  camera.position.y = 1.45 - dK * 0.12 + Math.sin(now * 0.002) * 0.015;
+  camera.rotation.z = SG.dodgeDir * dK * 0.1;
+  if (SG.wobbleT > 0) { const wk = Math.min(1, SG.wobbleT); camera.rotation.z += Math.sin(SG.time * 5.2) * 0.075 * wk; camera.position.x += Math.sin(SG.time * 4.3) * 0.05 * wk; }
+  if (SG.shake > 0.01) { camera.position.x += (Math.random() - 0.5) * SG.shake * 0.12; camera.position.y += (Math.random() - 0.5) * SG.shake * 0.1; SG.shake *= Math.pow(0.86, rawDt * 60); }
+  animatePlayerGlovesSolo();
+  animateEnemySolo(now, rawDt);
+  $('dizzyStars').classList.toggle('hidden', !(started && !finished && E.state === 'stunned'));
+}
+function setupSoloFight(def, L, mode, idx) {
+  F = def;
+  soloMode = true; soloActive = true; cpuMode = true; cpuFallback = false; myIdx = 0;
+  gameMode = mode; soloLevel = L; roomCode = 'SOLO';
+  SG.pMax = Math.min(350, 130 + 5 * idx); SG.maxStam = 100 + 2 * idx;
+  myMaxHp = SG.pMax; myMaxStam = SG.maxStam; oppMaxHp = def.hp;
+  buildEnemy(def);
+  $('oppName').textContent = def.name;
+  SG.counter = false; SG.counterT = 0; SG.slowmo = 0; SG.freeze = 0; SG.time = 0;
+  SG.punchL = { t: 1, cd: 0, hitDone: true }; SG.punchR = { t: 1, cd: 0, hitDone: true };
+  SG.punchTimes = []; SG.combo = 0; SG.comboLastT = -99; SG.exhausted = false; SG.guarding = false;
+  SG.dodgeDir = 0; SG.dodgeT = 0; SG.dodgeCD = 0; SG.dodgeMark = false; SG.wrongSide = false; SG.lastDodgeDir = 0;
+  SG.justT = 0; SG.justBoost = false; SG.recentDmg = 0; SG.wobbleT = 0; SG.shake = 0; SG.flashGT = 0; SG.blockHint = false;
+  SG.pHP = SG.pMax; SG.pStam = SG.maxStam;
+  Object.assign(E, { state: 'idle', t: 0, atkTimer: def.firstGap != null ? def.firstGap : 1.4, atk: null, stunDmg: 0, stunWindow: 0, x: 0, targetX: 0, stepT: 0, recoil: 0, recoilHead: 0, downT: 0, slipT: 0, slipDir: 0, slipKind: 0, slipDur: 0.36, chain: 0, chainT: 0, stunImmune: 0, teleTotal: 1, feinted: false, comboLeft: 0, isCounter: false, counterMul: 1.5, hp: def.hp });
+  startMatch(Date.now() + 1200);
+  showSub((mode === 'challenge' ? 'チャレンジ' : mode === 'superhard' ? 'スーパーハード' : '通常モード') + ' ' + def.name + '（HP ' + def.hp + '／あなたHP ' + SG.pMax + '）\n' + def.trait);
+}
+
 let started = false, goTime = 0, finished = false;
 const mt = () => started ? performance.now() - goTime : -1;
 
@@ -232,19 +662,21 @@ let koSent = false;
 const $ = id => document.getElementById(id);
 function showCenter(txt, ms) { $('centerMsg').textContent = txt; if (ms) setTimeout(() => { if ($('centerMsg').textContent === txt) $('centerMsg').textContent = ''; }, ms); }
 // ダメージ数字ポップ（スペース版風）：相手の頭上に浮かんで消える
-function showDmgPopup(n, big) {
+function showDmgPopup(n, kind) {
   const d = document.createElement('div');
-  d.className = 'dmgpop' + (big ? ' big' : '');
-  d.textContent = '-' + n;
+  d.className = 'dmgpop' + (kind === 'big' || kind === 'combo' || kind === 'justhit' ? ' big' : '') + (kind === 'blocked' ? ' blocked' : '') + (kind === 'self' || kind === 'ecounter' || kind === 'ecdirect' ? ' self' : '');
+  d.textContent = kind === 'just' ? 'JUST!' : '-' + n;
+  if (kind === 'just') d.style.color = '#7ae2ff';
   d.style.left = (44 + Math.random() * 12) + '%';
-  d.style.top = (24 + Math.random() * 6) + '%';
+  d.style.top = (kind === 'self' || kind === 'ecounter' || kind === 'ecdirect' ? (58 + Math.random() * 6) : (24 + Math.random() * 6)) + '%';
   document.body.appendChild(d);
-  setTimeout(() => d.remove(), 850);
+  setTimeout(() => d.remove(), 860);
 }
 function showSub(txt) { $('subMsg').textContent = txt; }
 function showWarn(main, sub) { $('warnMain').textContent = main; $('warnSub').textContent = sub; $('warnBanner').classList.remove('hidden'); }
 function hideWarn() { $('warnBanner').classList.add('hidden'); }
 function flash() { const f = $('flash'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 90); }
+function flashGreen() { const f = $('flash'); f.style.background = 'rgba(0,255,120,.22)'; f.style.opacity = 1; setTimeout(() => { f.style.opacity = 0; f.style.background = 'rgba(255,0,0,.35)'; }, 110); }
 
 // ===== 効果音（簡易シンセ） =====
 let AC = null;
@@ -336,7 +768,7 @@ function buildEnemy(f) {
   box3(0.21, 0.78, 0.24, trunk, 0.16, 0.39, 0, oppModel);
   box3(0.24, 0.1, 0.4, lam(0xeeeeee), -0.16, 0.05, 0.05, oppModel);
   box3(0.24, 0.1, 0.4, lam(0xeeeeee), 0.16, 0.05, 0.05, oppModel);
-  box3(0.78, 0.72, 0.42, shirt, 0, 1.14, 0, oppModel);
+  oppModel.userData.torso = box3(0.78, 0.72, 0.42, shirt, 0, 1.14, 0, oppModel);
   box3(0.8, 0.1, 0.44, lam(0xf0f0f0), 0, 0.82, 0, oppModel);
   const headG = new THREE.Group(); headG.position.set(0, 1.5, 0); oppModel.add(headG);
   oppModel.userData.headG = headG;
@@ -382,45 +814,7 @@ function buildEnemy(f) {
   oppModel.scale.setScalar(f.scale || 1);
 }
 // 敵の見た目データ（スペース版の生成ルールと同じ）
-const BASE_FIGHTERS = [
-  { color: 0x3f9e4d, trunk: 0x2c6e37 }, { color: 0x2e6fd8, trunk: 0x1d4c99 },
-  { color: 0x8a8f96, trunk: 0x565b61 }, { color: 0xd8722c, trunk: 0x99501a },
-  { color: 0xd8b62e, trunk: 0x8a6d14 }
-];
-function hslHex(h, s, l) { return new THREE.Color().setHSL(h, s, l).getHex(); }
-function fighterFor(L, mode) {
-  if (mode === 'challenge' || L > 50) {
-    const boss10 = L % 10 === 0, boss5 = L % 5 === 0, isMon = L >= 90;
-    let gloveScale = 1, horns = false, wings = false;
-    if (L >= 90) gloveScale = 1.5;
-    if (L >= 93) { gloveScale = 1.65; horns = true; }
-    if (L >= 96) { gloveScale = 1.8; horns = true; wings = true; }
-    if (L >= 100) { gloveScale = 2.0; horns = true; wings = true; }
-    const monCols = [0x4c1d95, 0x7f1d2e, 0x1a1a22, 0x581c87, 0x450a0a];
-    const hue2 = ((L * 31) % 360) / 360;
-    return {
-      color: isMon ? monCols[L % monCols.length] : hslHex(hue2, boss10 ? 0.8 : 0.6, boss10 ? 0.42 : 0.4),
-      trunk: isMon ? 0x120812 : hslHex(hue2, 0.55, 0.22),
-      scale: L === 100 ? 1.38 : boss10 ? 1.2 : boss5 ? 1.12 : (isMon ? 1.08 : 0.98 + ((L * 11) % 10) * 0.014),
-      gloveScale, horns, wings, monster: isMon
-    };
-  }
-  if (L <= 5) { const b = BASE_FIGHTERS[L - 1]; return { color: b.color, trunk: b.trunk, scale: 1, gloveScale: 1, horns: false, wings: false, monster: false }; }
-  const boss10 = L % 10 === 0, boss5 = L % 5 === 0;
-  const hue = ((L * 47) % 360) / 360;
-  return {
-    color: hslHex(hue, boss10 ? 0.85 : 0.55, boss10 ? 0.5 : 0.45),
-    trunk: hslHex(hue, 0.5, 0.27),
-    scale: boss10 ? 1.16 : boss5 ? 1.1 : 0.96 + ((L * 13) % 10) * 0.016,
-    gloveScale: 1, horns: false, wings: false, monster: false
-  };
-}
-const BOSS_FIGHTERS = [
-  { color: 0xd8722c, trunk: 0x99501a, scale: 1.0, gloveScale: 1.0, horns: false, wings: false, monster: false },
-  { color: 0x3f9e4d, trunk: 0x1e4d2a, scale: 1.38, gloveScale: 1.35, horns: false, wings: false, monster: false },
-  { color: 0x7f1d2e, trunk: 0x120812, scale: 1.5, gloveScale: 2.1, horns: true, wings: true, monster: true }
-];
-buildEnemy(fighterFor(1, 'normal'));
+buildEnemy(fighterDef(1, 'normal'));
 // 自分のグローブ（スペース版と同じ赤い箱グローブ）
 function playerGlove(side) {
   const g = new THREE.Group();
@@ -549,32 +943,12 @@ $('btnChallenge').onclick = () => { renderLevels('challenge'); $('soloPanel').cl
 $('btnSuper').onclick = () => { renderBosses(); $('soloPanel').classList.remove('hidden'); };
 $('btnSoloBack').onclick = () => { $('soloPanel').classList.add('hidden'); };
 function startSolo(L, mode) {
-  soloMode = true; gameMode = mode; soloLevel = L; cpuMode = true; myIdx = 0;
-  playerCounterMul = 3;
-  const cfg = mode === 'challenge' ? botCfgForChallenge(L) : botCfgForLevel(L);
-  botCfg = cfg; oppMaxHp = cfg.hp;
-  // 本家仕様：レベルと一緒に自分も成長（HP +5/レベル・最大350、スタミナ +2/レベル）
-  myMaxHp = Math.min(350, MAXHP + 5 * (L - 1));
-  myMaxStam = MAXSTAM + 2 * (L - 1);
-  buildEnemy(fighterFor(L, mode));
-  roomCode = (mode === 'challenge' ? 'C' : 'Lv') + L;
-  resetBot();
   $('soloPanel').classList.add('hidden');
-  startMatch(Date.now() + 1200);
-  showSub((mode === 'challenge' ? 'チャレンジ' : '通常モード') + ' Lv' + L + '（あいてHP ' + cfg.hp + '／あなたHP ' + myMaxHp + '）');
+  setupSoloFight(fighterDef(L, mode), L, mode, L - 1);
 }
 function startBoss(i) {
-  const boss = BOSSES[i];
-  soloMode = true; gameMode = 'superhard'; soloLevel = i; cpuMode = true; myIdx = 0;
-  playerCounterMul = boss.counterMulP || 3;
-  botCfg = boss.cfg; oppMaxHp = boss.hp;
-  myMaxHp = 350; myMaxStam = MAXSTAM + 2 * 49;
-  buildEnemy(BOSS_FIGHTERS[i]);
-  roomCode = 'BOSS' + i;
-  resetBot();
   $('soloPanel').classList.add('hidden');
-  startMatch(Date.now() + 1200);
-  showSub('スーパーハード：' + boss.name + '（HP ' + boss.hp + '）');
+  setupSoloFight(BOSS_DEFS[i], i, 'superhard', 100 + i);
 }
 // ベスト記録の表示とグローブ選択UI
 function refreshBest() {
@@ -586,6 +960,8 @@ function refreshGloveUI() {
     $(id).classList.toggle('sel', gloveType === tp);
     $(id).onclick = () => { gloveType = tp; localStorage.setItem('boxingGlove', tp); refreshGloveUI(); };
   });
+  const gc = gloveType === 'power' ? 0xd9480f : gloveType === 'speed' ? 0x2563eb : 0x16a34a;
+  [myGloveL, myGloveR].forEach(g => { if (g && g.children[0]) g.children[0].material.color.setHex(gc); });
 }
 refreshBest(); refreshGloveUI();
 // 隠し機能（本家仕様）：タイトルを5回タップ or Lキーで全レベル解放。テストモード中は記録が付かない
@@ -605,8 +981,8 @@ $('btnJoin').onclick = () => {
   if (needConn()) ws.send(JSON.stringify({ t: 'join', code }));
 };
 $('btnRematch').onclick = () => {
+  if (cpuFallback) { $('resultOverlay').style.display = 'none'; setupSoloFight(fighterDef(50, 'normal'), 50, 'normal', 49); cpuFallback = true; showSub('CPU戦：' + F.name + '（HP ' + F.hp + '）'); return; }
   if (soloMode) { if (gameMode === 'superhard') startBoss(soloLevel); else startSolo(soloLevel, gameMode); return; }
-  if (cpuMode) { resetBot(); $('resultOverlay').style.display = 'none'; startMatch(Date.now() + 1200); showSub('CPU（Lv50）と対戦中'); return; }
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'rematch' }));
   $('resultStatus').textContent = '再戦を希望しました。相手の合意を待っています…';
   $('btnRematch').disabled = true;
@@ -616,84 +992,19 @@ $('btnBackLobby').onclick = () => { location.reload(); };
 connect();
 
 // ===== CPU対戦（ランダムマッチ20秒フォールバック）=====
-function resetBot() {
-  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {}, burstLeft: 0, windup: null, punchActiveUntil: 0 });
-}
 function startCpuFallback() {
   if (!randomWaiting || started) return;
   randomWaiting = false;
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' }));
-  cpuMode = true; myIdx = 0; roomCode = 'CPU';
-  soloMode = false; gameMode = null; botCfg = botCfgForLevel(50); oppMaxHp = MAXHP;
-  buildEnemy(fighterFor(50, 'normal'));
-  resetBot();
-  $('lobbyStatus').textContent = 'マッチしなかったので、CPU（Lv50）と対戦します！';
-  startMatch(Date.now() + 1200);
-  showSub('CPU（Lv50）と対戦中');
+  setupSoloFight(fighterDef(50, 'normal'), 50, 'normal', 49);
+  cpuFallback = true;
+  showSub('CPU戦：' + F.name + '（HP ' + F.hp + '）');
 }
-// CPU（Lv50相当の強さに調整）：相手の状態とパンチをローカルで生成し、通常の相手処理に流す
-setInterval(() => {
-  if (!cpuMode || !started || finished) return;
-  const t = mt(); if (t < 0) return;
-  bot.stam = Math.min(MAXSTAM, bot.stam + 15 * 0.05);
-  const dizzy = t < opp.dizzyUntil;
-  if (!dizzy) {
-    // プレイヤーのパンチへの反応（よけ55%・ガード25%）
-    for (const it of pending) {
-      if (it.defender !== 'opp' || bot.reacted[it.p.seq]) continue;
-      bot.reacted[it.p.seq] = true;
-      const r = Math.random();
-      if (r < botCfg.dodgeP && t >= bot.dodgeCdUntil) {
-        bot.dodgeDir = it.p.side; bot.dodgeUntil = t + DODGE_TIME; bot.dodgeCdUntil = t + DODGE_CD;
-        bot.guard = false;
-      } else if (r < botCfg.guardCum && !bot.guard) {
-        bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 450 + Math.random() * 500;
-      }
-    }
-    if (bot.guard && t > bot.guardUntil) bot.guard = false;
-    if (!bot.guard && Math.random() < 0.02) { bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 400 + Math.random() * 400; }
-    // パンチ：まず警告（右/左ストレート！）を出して、ため時間の後に打つ。フェイントは警告だけで打たない
-    if (bot.windup) {
-      if (t >= bot.windup.at) {
-        const w = bot.windup; bot.windup = null;
-        hideWarn();
-        if (w.feint) {
-          oppPunchAnim[w.side < 0 ? 'R' : 'L'] = 1; // フェイント：グローブだけ出す
-        } else {
-          bot.punchActiveUntil = t + TRAVEL + 150;
-          onOppPunch({ side: w.side, power: w.power, tick: t, seq: ++bot.seq });
-        }
-      }
-    } else if (!bot.guard && t >= bot.punchCdUntil) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const isFeint = !!(botCfg.feintP && bot.burstLeft <= 0 && Math.random() < botCfg.feintP);
-      let power = botCfg.power;
-      if (!isFeint) { if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; } }
-      bot.windup = { side, power, feint: isFeint, at: t + botCfg.windup };
-      showWarn((side > 0 ? '右' : '左') + 'ストレート！', (side > 0 ? '右' : '左') + 'によけろ！');
-      if (bot.burstLeft > 0) { bot.burstLeft--; bot.punchCdUntil = bot.windup.at + 170; }
-      else {
-        bot.punchCdUntil = bot.windup.at + botCfg.intMin + Math.random() * botCfg.intVar;
-        if (botCfg.burst && Math.random() < 0.5) bot.burstLeft = botCfg.burst;
-      }
-    }
-  } else {
-    bot.guard = false;
-    if (bot.windup) { bot.windup = null; hideWarn(); } // ふらふらになったら予告は消える
-  }
-  const dodging = t < bot.dodgeUntil;
-  onOppState({
-    mt: t, x: dodging ? bot.dodgeDir * 0.55 : 0,
-    dodgeDir: dodging ? bot.dodgeDir : 0,
-    guard: bot.guard, guardSince: bot.guardSince,
-    dizzy, hp: opp.hp, stam: Math.round(bot.stam),
-    punching: t < (bot.punchActiveUntil || 0)
-  });
-}, 50);
+
 
 // ===== 試合進行 =====
 function startMatch(startAt) {
-  if (!soloMode) { myMaxHp = MAXHP; myMaxStam = MAXSTAM; if (!cpuMode) buildEnemy(fighterFor(1, 'normal')); } // オンライン/CPU戦は素のステータス
+  if (!soloMode) { soloActive = false; myMaxHp = MAXHP; myMaxStam = MAXSTAM; if (!cpuMode) { buildEnemy(fighterDef(1, 'normal')); $('oppName').textContent = 'あいて'; } } // オンラインは素のステータス
   Object.assign(me, { hp: myMaxHp, stam: stamCap(), stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0, punchActiveUntil: 0 });
   comboMe = { n: 0, last: -99999 }; comboOpp = { n: 0, last: -99999 };
   hideWarn();
@@ -723,7 +1034,9 @@ function finishMatch(iWin) {
   setTimeout(() => {
     $('resultTitle').textContent = iWin ? '🏆 勝利！' : '敗北…';
     if (soloMode) {
-      if (gameMode === 'superhard') {
+      if (cpuFallback) {
+        $('resultText').textContent = iWin ? 'CPU（Lv50）に勝利！' : 'CPU（Lv50）に敗北…';
+      } else if (gameMode === 'superhard') {
         const boss = BOSSES[soloLevel];
         if (iWin) {
           const down = bossDownList();
@@ -798,15 +1111,7 @@ function applyResult(res, defender) {
   } else { atkCombo.n = 0; }
   if (res.kind === 'miss') {
     if (defender === 'me') sfx.miss();
-    else if ((soloMode || cpuMode) && botCfg.counterP && started && !finished && !bot.windup && mt() >= opp.dizzyUntil && Math.random() < botCfg.counterP) {
-      // 敵のカウンター反撃：かわした直後に短い予告で殴り返してくる（スペース版）
-      const cs = Math.random() < 0.5 ? -1 : 1;
-      let pw = botCfg.power;
-      if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else pw *= 0.4;
-      bot.windup = { side: cs, power: pw, feint: false, at: mt() + 200 };
-      bot.punchCdUntil = mt() + 200 + 700;
-      showWarn((cs > 0 ? '右' : '左') + 'ストレート！', (cs > 0 ? '右' : '左') + 'によけろ！');
-    }
+    else if (defender === 'opp') { /* 1人用は専用エンジン側でカウンター処理する */ }
     return;
   }
   if (res.kind === 'just') {
@@ -830,6 +1135,7 @@ function applyResult(res, defender) {
 // ===== 自分のアクション =====
 function tryPunch(side) { // side: -1=左, +1=右
   if (!started || finished) return;
+  if (soloActive) { soloPunch(side); return; }
   const t = mt(); if (t < 0 || t < me.punchCdUntil || t < me.dizzyUntil) return;
   me.punchCdUntil = t + punchCd();
   me.punchActiveUntil = t + TRAVEL + 150;
@@ -844,11 +1150,17 @@ function tryPunch(side) { // side: -1=左, +1=右
 }
 function tryDodge(dir) {
   if (!started || finished) return;
+  if (soloActive) { soloDodge(dir); return; }
   const t = mt(); if (t < 0 || t < me.dodgeCdUntil || t < me.dizzyUntil) return;
   me.dodgeDir = dir; me.dodgeUntil = t + DODGE_TIME; me.dodgeCdUntil = t + dodgeCd();
 }
 function setGuard(on) {
   if (!started || finished) return;
+  if (soloActive) {
+    if (on && !SG.guarding) { SG.guarding = true; SG.guardStartMs = performance.now(); }
+    if (!on) SG.guarding = false;
+    return;
+  }
   const t = mt();
   if (on && !me.guard && t >= me.dizzyUntil) { me.guard = true; me.guardSince = t; }
   if (!on) me.guard = false;
@@ -918,6 +1230,9 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   const t = mt();
   if (started && t >= 0) {
+    if (soloActive) { soloTick(now, dt); }
+    else {
+
     // スタミナ回復（本家仕様：通常は速め、相手がふらふら中は4倍速）
     me.stam = Math.min(stamCap(), me.stam + dt * ((opp.dizzy || t < opp.dizzyUntil) ? 60 : 18));
     // 自分の横位置（よけ中は横へ）
@@ -971,13 +1286,14 @@ function loop(now) {
     apArm(gl, tL, zL); apArm(gr, tR, zR);
     // 予告中は打つ側のグローブが赤く光る（スペース版）
     const pulse = 0.45 + 0.35 * Math.sin(now * 0.018);
-    const wSide = bot.windup ? bot.windup.side : 0;
+    const wSide = 0;
     if (gl.userData.gloveMesh) gl.userData.gloveMesh.material.emissive.setRGB(wSide > 0 ? pulse : 0, 0, 0);
     if (gr.userData.gloveMesh) gr.userData.gloveMesh.material.emissive.setRGB(wSide < 0 ? pulse : 0, 0, 0);
     // フラフラ中は頭が傾く＋星マーク
     const hg = o.userData.headG;
     if (hg) { hg.rotation.x = oDizzy ? 0.3 : 0; hg.rotation.z = oDizzy ? Math.sin(now * 0.007) * 0.12 : 0; }
     $('dizzyStars').classList.toggle('hidden', !(started && !finished && oDizzy));
+  }
   }
   renderer.render(scene, camera);
 }
