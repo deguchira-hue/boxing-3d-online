@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3Dボクシング オンライン対戦</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0e1a; font-family: sans-serif; color:#fff; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; }
+  .bar-wrap { position:fixed; left:50%; transform:translateX(-50%); width:min(92vw,560px); z-index:5; }
+  #oppHud { top:10px; }
+  #myHud { bottom:118px; }
+  .bar-label { font-size:12px; text-shadow:0 1px 2px #000; margin-bottom:2px; display:flex; justify-content:space-between; }
+  .bar { height:16px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.5); border-radius:8px; overflow:hidden; }
+  .bar > div { height:100%; transition:width .15s; }
+  #oppHpFill { background:linear-gradient(90deg,#e33,#f66); width:100%; }
+  #myHpFill { background:linear-gradient(90deg,#2c4,#6f6); width:100%; }
+  #myStamFill { background:linear-gradient(90deg,#da2,#fd6); width:100%; }
+  .bar.small { height:10px; margin-top:4px; }
+  #centerMsg { position:fixed; top:34%; left:50%; transform:translate(-50%,-50%); font-size:clamp(28px,7vw,54px); font-weight:bold; text-shadow:0 2px 8px #000,0 0 22px rgba(255,200,0,.6); z-index:6; text-align:center; pointer-events:none; white-space:pre-line; }
+  #subMsg { position:fixed; top:16%; left:50%; transform:translateX(-50%); font-size:clamp(14px,3.4vw,20px); text-shadow:0 1px 3px #000; z-index:6; text-align:center; pointer-events:none; white-space:pre-line; }
+  #flash { position:fixed; inset:0; background:rgba(255,0,0,.35); opacity:0; pointer-events:none; z-index:4; transition:opacity .1s; }
+  #controls { position:fixed; left:0; right:0; bottom:0; height:108px; z-index:7; display:none; justify-content:space-between; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .cgroup { display:flex; gap:8px; }
+  .cbtn { width:64px; height:64px; border-radius:50%; border:2px solid rgba(255,255,255,.6); background:rgba(20,24,44,.75); color:#fff; font-size:13px; font-weight:bold; touch-action:none; user-select:none; }
+  .cbtn:active { background:rgba(90,110,200,.85); }
+  .cbtn.guard { width:72px; height:72px; background:rgba(30,60,40,.8); }
+  .overlay { position:fixed; inset:0; background:rgba(5,8,20,.88); z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; }
+  .overlay h1 { margin:0; font-size:clamp(26px,6vw,40px); }
+  .overlay p { margin:0; font-size:14px; line-height:1.7; color:#cdd; }
+  .bigbtn { font-size:18px; font-weight:bold; padding:14px 28px; border-radius:12px; border:none; background:#e8a020; color:#201404; cursor:pointer; }
+  .bigbtn.sub { background:#3a4a7a; color:#fff; }
+  .bigbtn:disabled { opacity:.45; }
+  #joinCode { font-size:22px; letter-spacing:.3em; text-transform:uppercase; text-align:center; padding:10px; width:220px; border-radius:10px; border:2px solid #667; background:#11182e; color:#fff; }
+  #roomCodeDisp { font-size:34px; letter-spacing:.35em; font-weight:bold; color:#ffd94d; }
+  #lobbyStatus, #resultStatus { font-size:14px; color:#ffd94d; min-height:20px; }
+  #resultOverlay { display:none; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="flash"></div>
+
+<div class="bar-wrap" id="oppHud">
+  <div class="bar-label"><span>あいて</span><span id="oppHpNum"></span></div>
+  <div class="bar"><div id="oppHpFill"></div></div>
+</div>
+<div class="bar-wrap" id="myHud">
+  <div class="bar-label"><span>あなた</span><span id="myHpNum"></span></div>
+  <div class="bar"><div id="myHpFill"></div></div>
+  <div class="bar small"><div id="myStamFill"></div></div>
+</div>
+<div id="subMsg"></div>
+<div id="centerMsg"></div>
+
+<div id="controls">
+  <div class="cgroup">
+    <button class="cbtn" id="btnDL">◀ よけ</button>
+    <button class="cbtn" id="btnPL">左<br>パンチ</button>
+  </div>
+  <button class="cbtn guard" id="btnG">ガード</button>
+  <div class="cgroup">
+    <button class="cbtn" id="btnPR">右<br>パンチ</button>
+    <button class="cbtn" id="btnDR">よけ ▶</button>
+  </div>
+</div>
+
+<div class="overlay" id="lobby">
+  <h1>🥊 3Dボクシング<br>オンライン対戦</h1>
+  <p>ランダムマッチで誰かと対戦するか、部屋を作って友達の部屋コードを入力して対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、↓ ＝ ガード（長押し）<br>スマホは画面のボタンでも操作できます。</p>
+  <button class="bigbtn" id="btnRandom">🎲 ランダムマッチ</button>
+  <button class="bigbtn sub hidden" id="btnRandomCancel">探すのをやめる</button>
+  <button class="bigbtn" id="btnCreate">部屋を作る</button>
+  <div>
+    <input id="joinCode" maxlength="6" placeholder="CODE" autocomplete="off">
+  </div>
+  <button class="bigbtn sub" id="btnJoin">部屋に入る</button>
+  <div id="roomCodeDisp" class="hidden"></div>
+  <div id="lobbyStatus"></div>
+</div>
+
+<div class="overlay" id="resultOverlay">
+  <h1 id="resultTitle">K.O.</h1>
+  <p id="resultText"></p>
+  <button class="bigbtn" id="btnRematch">再戦する</button>
+  <div id="resultStatus"></div>
+  <button class="bigbtn sub" id="btnBackLobby">ロビーに戻る</button>
+</div>
+
+<script src="assets/three.min.js"></script>
+<script>
+'use strict';
+// ===== 定数（両クライアント共通の決定論的ルール） =====
+const MAXHP = 130, MAXSTAM = 100;
+const PUNCH_POWER = 10, PUNCH_COST = 12, PUNCH_CD = 260, TRAVEL = 120; // ms
+const DODGE_TIME = 380, DODGE_CD = 225;
+const STAGGER_MAX = 60, DIZZY_TIME = 2100;
+const GUARD_MUL = 0.1, JUST_WINDOW = 150, JUST_TIME = 1000, JUST_MUL = 3;
+
+// ===== 状態 =====
+let ws = null, myIdx = -1, roomCode = '';
+let cpuMode = false, randomWaiting = false, cpuTimer = null;
+const bot = { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} };
+let started = false, goTime = 0, finished = false;
+const mt = () => started ? performance.now() - goTime : -1;
+
+const me = { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0,
+             dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0,
+             punchCdUntil: 0, justBoostUntil: 0, seq: 0 };
+const opp = { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0,
+              dodgeDir: 0, guard: false, dizzy: false, ko: false };
+let myHist = [];   // 自分の防御状態の履歴（両クライアントで同じ計算をするため）
+let oppHist = [];  // 相手の防御状態の履歴（状態中継から構築）
+let pending = [];  // {punch, defender:'me'|'opp'} 着弾待ちパンチ
+let koSent = false;
+
+const $ = id => document.getElementById(id);
+function showCenter(txt, ms) { $('centerMsg').textContent = txt; if (ms) setTimeout(() => { if ($('centerMsg').textContent === txt) $('centerMsg').textContent = ''; }, ms); }
+function showSub(txt) { $('subMsg').textContent = txt; }
+function flash() { const f = $('flash'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 90); }
+
+// ===== 効果音（簡易シンセ） =====
+let AC = null;
+function beep(freq, dur, type, vol) {
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.15, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + dur);
+  } catch (e) {}
+}
+const sfx = {
+  hit: () => beep(90, 0.15, 'square', 0.25),
+  miss: () => beep(600, 0.07, 'sine', 0.06),
+  guard: () => beep(300, 0.08, 'triangle', 0.12),
+  just: () => { beep(1200, 0.1, 'square', 0.15); setTimeout(() => beep(1600, 0.12, 'square', 0.15), 60); },
+  ko: () => beep(60, 0.6, 'sawtooth', 0.3)
+};
+
+// ===== Three.js シーン =====
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e1a);
+scene.fog = new THREE.Fog(0x0b0e1a, 9, 20);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 60);
+camera.position.set(0, 1.45, 3.1);
+scene.add(camera);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+$('game').appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const spot = new THREE.SpotLight(0xffffff, 1.1, 30, Math.PI / 4, 0.4);
+spot.position.set(0, 6, 2); scene.add(spot);
+
+// リング
+{
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.18, 7.4), new THREE.MeshLambertMaterial({ color: 0x31559e }));
+  floor.position.y = -0.09; scene.add(floor);
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(9, 0.1, 9), new THREE.MeshLambertMaterial({ color: 0x1c2c52 }));
+  apron.position.y = -0.22; scene.add(apron);
+  const postMat = new THREE.MeshLambertMaterial({ color: 0xcccccc });
+  const ropeMat = new THREE.MeshBasicMaterial({ color: 0xd84040 });
+  const ropeMat2 = new THREE.MeshBasicMaterial({ color: 0xeeeeee });
+  [[-3.4, -3.4], [3.4, -3.4], [-3.4, 3.4], [3.4, 3.4]].forEach(([x, z]) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8), postMat);
+    p.position.set(x, 0.75, z); scene.add(p);
+  });
+  [0.45, 0.85, 1.25].forEach((h, i) => {
+    const m = i === 1 ? ropeMat2 : ropeMat;
+    [[0, -3.4, 6.8, 0], [0, 3.4, 6.8, 0], [-3.4, 0, 0, 6.8], [3.4, 0, 0, 6.8]].forEach(([x, z, w]) => {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w || 0.03, 0.03, w ? 0.03 : 6.8), m);
+      r.position.set(x, h, z); scene.add(r);
+    });
+  });
+  // 観客（暗がりの箱）
+  const crowdMat = new THREE.MeshLambertMaterial({ color: 0x232a44 });
+  for (let i = 0; i < 60; i++) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.4), crowdMat);
+    const a = (i / 60) * Math.PI * 2, r = 8.5 + (i % 3);
+    c.position.set(Math.cos(a) * r, 0.6 + (i % 3) * 0.8, Math.sin(a) * r - 2);
+    scene.add(c);
+  }
+}
+function makeGlove(color) {
+  const g = new THREE.Group();
+  const main = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshLambertMaterial({ color }));
+  main.scale.set(1, 0.9, 1.25); g.add(main);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.12, 10), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
+  cuff.rotation.x = Math.PI / 2; cuff.position.z = 0.18; g.add(cuff);
+  return g;
+}
+// 相手ボクサー
+const oppModel = new THREE.Group();
+{
+  const skin = new THREE.MeshLambertMaterial({ color: 0xe8b08a });
+  const suit = new THREE.MeshLambertMaterial({ color: 0xb02020 });
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), suit); torso.position.y = 1.05; oppModel.add(torso);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skin); head.position.y = 1.62; oppModel.add(head);
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), suit); legL.position.set(-0.16, 0.31, 0); oppModel.add(legL);
+  const legR = legL.clone(); legR.position.x = 0.16; oppModel.add(legR);
+  oppModel.userData.gloveL = makeGlove(0xd8242c); oppModel.userData.gloveL.position.set(-0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveL);
+  oppModel.userData.gloveR = makeGlove(0xd8242c); oppModel.userData.gloveR.position.set(0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveR);
+  oppModel.position.set(0, 0, 0);
+  scene.add(oppModel);
+}
+// 自分のグローブ（カメラ子要素）
+const myGloveL = makeGlove(0x2456d8); myGloveL.position.set(-0.38, -0.32, -0.75); camera.add(myGloveL);
+const myGloveR = makeGlove(0x2456d8); myGloveR.position.set(0.38, -0.32, -0.75); camera.add(myGloveR);
+const GLOVE_HOME = { L: myGloveL.position.clone(), R: myGloveR.position.clone() };
+let myPunchAnim = { L: 0, R: 0 }, oppPunchAnim = { L: 0, R: 0 };
+
+// ===== ネットワーク =====
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.t === 'room') {
+      randomWaiting = false; clearTimeout(cpuTimer);
+      roomCode = m.code; myIdx = m.you;
+      if (m.you === 0) {
+        $('roomCodeDisp').textContent = m.code;
+        $('roomCodeDisp').classList.remove('hidden');
+        $('lobbyStatus').textContent = '部屋を作りました。友達にこのコードを教えて「部屋に入る」してもらってください。対戦相手を待っています…';
+        $('btnCreate').disabled = true; $('btnJoin').disabled = true;
+      } else {
+        $('lobbyStatus').textContent = '入室しました。まもなく試合開始！';
+      }
+    } else if (m.t === 'error') {
+      $('lobbyStatus').textContent = m.msg;
+    } else if (m.t === 'waiting') {
+      randomWaiting = true;
+      clearTimeout(cpuTimer); cpuTimer = setTimeout(startCpuFallback, 20000);
+      $('lobbyStatus').textContent = '対戦相手を探しています…（20秒マッチしなければCPUと対戦します）';
+      $('btnRandom').disabled = true; $('btnCreate').disabled = true; $('btnJoin').disabled = true;
+      $('btnRandomCancel').classList.remove('hidden');
+    } else if (m.t === 'waiting_cancelled') {
+      randomWaiting = false; clearTimeout(cpuTimer);
+      resetLobby();
+      $('lobbyStatus').textContent = 'ランダムマッチの待機をやめました。';
+    } else if (m.t === 'matched') {
+      if (cpuMode) return;
+      randomWaiting = false; clearTimeout(cpuTimer);
+      myIdx = m.you;
+      $('lobbyStatus').textContent = 'マッチしました！まもなく試合開始！';
+    } else if (m.t === 'start') {
+      if (!cpuMode) startMatch(m.startAt);
+    } else if (m.t === 'state') {
+      if (!cpuMode) onOppState(m.s);
+    } else if (m.t === 'punch') {
+      if (!cpuMode) onOppPunch(m);
+    } else if (m.t === 'ko') {
+      if (!finished) finishMatch(true);
+    } else if (m.t === 'rematch_offer') {
+      $('resultStatus').textContent = '相手が再戦を希望しています。「再戦する」を押すと始まります。';
+    } else if (m.t === 'opponent_left') {
+      started = false; finished = true;
+      showCenter('相手が切断しました', 3000);
+      setTimeout(() => { $('resultOverlay').style.display = 'none'; $('lobby').classList.remove('hidden'); resetLobby(); }, 1200);
+    }
+  };
+  ws.onclose = () => { $('lobbyStatus').textContent = 'サーバーとの接続が切れました。ページを再読み込みしてください。'; };
+}
+function resetLobby() {
+  $('btnCreate').disabled = false; $('btnJoin').disabled = false; $('btnRandom').disabled = false;
+  $('btnRandomCancel').classList.add('hidden');
+  $('roomCodeDisp').classList.add('hidden');
+  $('lobbyStatus').textContent = '';
+}
+$('btnRandom').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'random' })); };
+$('btnRandomCancel').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' })); };
+$('btnCreate').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'create' })); };
+$('btnJoin').onclick = () => {
+  const code = $('joinCode').value.trim().toUpperCase();
+  if (code.length < 4) { $('lobbyStatus').textContent = '部屋コードは4〜6文字です。'; return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', code }));
+};
+$('btnRematch').onclick = () => {
+  if (cpuMode) { resetBot(); $('resultOverlay').style.display = 'none'; startMatch(Date.now() + 1200); showSub('CPU（Lv50）と対戦中'); return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'rematch' }));
+  $('resultStatus').textContent = '再戦を希望しました。相手の合意を待っています…';
+  $('btnRematch').disabled = true;
+};
+$('btnBackLobby').onclick = () => { location.reload(); };
+connect();
+
+// ===== CPU対戦（ランダムマッチ20秒フォールバック）=====
+function resetBot() {
+  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} });
+}
+function startCpuFallback() {
+  if (!randomWaiting || started) return;
+  randomWaiting = false;
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' }));
+  cpuMode = true; myIdx = 0; roomCode = 'CPU';
+  resetBot();
+  $('lobbyStatus').textContent = 'マッチしなかったので、CPU（Lv50）と対戦します！';
+  startMatch(Date.now() + 1200);
+  showSub('CPU（Lv50）と対戦中');
+}
+// CPU（Lv50相当の強さに調整）：相手の状態とパンチをローカルで生成し、通常の相手処理に流す
+setInterval(() => {
+  if (!cpuMode || !started || finished) return;
+  const t = mt(); if (t < 0) return;
+  bot.stam = Math.min(MAXSTAM, bot.stam + 15 * 0.05);
+  const dizzy = t < opp.dizzyUntil;
+  if (!dizzy) {
+    // プレイヤーのパンチへの反応（よけ55%・ガード25%）
+    for (const it of pending) {
+      if (it.defender !== 'opp' || bot.reacted[it.p.seq]) continue;
+      bot.reacted[it.p.seq] = true;
+      const r = Math.random();
+      if (r < 0.55 && t >= bot.dodgeCdUntil) {
+        bot.dodgeDir = it.p.side; bot.dodgeUntil = t + DODGE_TIME; bot.dodgeCdUntil = t + DODGE_CD;
+        bot.guard = false;
+      } else if (r < 0.80 && !bot.guard) {
+        bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 450 + Math.random() * 500;
+      }
+    }
+    if (bot.guard && t > bot.guardUntil) bot.guard = false;
+    if (!bot.guard && Math.random() < 0.02) { bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 400 + Math.random() * 400; }
+    // パンチ（約0.5〜0.9秒間隔）
+    if (!bot.guard && t >= bot.punchCdUntil) {
+      bot.punchCdUntil = t + 480 + Math.random() * 420;
+      let power = PUNCH_POWER;
+      if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; }
+      onOppPunch({ side: Math.random() < 0.5 ? -1 : 1, power, tick: t, seq: ++bot.seq });
+    }
+  } else {
+    bot.guard = false;
+  }
+  const dodging = t < bot.dodgeUntil;
+  onOppState({
+    mt: t, x: dodging ? bot.dodgeDir * 0.55 : 0,
+    dodgeDir: dodging ? bot.dodgeDir : 0,
+    guard: bot.guard, guardSince: bot.guardSince,
+    dizzy, hp: opp.hp, stam: Math.round(bot.stam)
+  });
+}, 50);
+
+// ===== 試合進行 =====
+function startMatch(startAt) {
+  Object.assign(me, { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0 });
+  Object.assign(opp, { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, guard: false, dizzy: false, ko: false });
+  myHist = []; oppHist = []; pending = []; koSent = false; finished = false;
+  $('lobby').classList.add('hidden');
+  $('resultOverlay').style.display = 'none';
+  $('btnRematch').disabled = false; $('resultStatus').textContent = '';
+  $('controls').style.display = 'flex';
+  const delay = Math.max(0, startAt - Date.now());
+  goTime = performance.now() + delay;
+  started = true;
+  showSub('部屋コード: ' + roomCode);
+  // カウントダウン表示
+  const cd = [3, 2, 1];
+  cd.forEach((n, i) => setTimeout(() => { if (started && !finished) showCenter(String(n), 700); }, Math.max(0, delay - 900 + i * 300)));
+  setTimeout(() => { if (started && !finished) showCenter('FIGHT!', 700); }, delay);
+  updateHud();
+}
+function finishMatch(iWin) {
+  finished = true;
+  sfx.ko();
+  showCenter(iWin ? 'K.O. 勝利！' : 'K.O. 敗北…', 2500);
+  setTimeout(() => {
+    $('resultTitle').textContent = iWin ? '🏆 勝利！' : '敗北…';
+    $('resultText').textContent = iWin ? '相手をノックアウトしました。' : 'ノックアウトされました。';
+    $('resultOverlay').style.display = 'flex';
+  }, 1600);
+}
+function checkKO() {
+  if (finished) return;
+  if (me.hp <= 0) {
+    me.hp = 0;
+    if (!koSent && ws && ws.readyState === 1) { koSent = true; ws.send(JSON.stringify({ t: 'ko' })); }
+    finishMatch(false);
+  } else if (opp.hp <= 0) {
+    opp.hp = 0; opp.ko = true;
+    finishMatch(true);
+  }
+}
+
+// ===== 決定論的ヒット判定（両クライアントで同一計算） =====
+// p: {side, power, tick} / hist: 防御側の状態履歴（防御側自身の座標系）
+// 攻撃側の side は攻撃者座標系。防御者座標系では左右が反転するので incoming = -side。
+function resolvePunch(p, hist) {
+  const impact = p.tick + TRAVEL;
+  const incoming = -p.side;
+  let st = null;
+  for (let i = hist.length - 1; i >= 0; i--) { if (hist[i].mt <= impact) { st = hist[i]; break; } }
+  if (!st) st = hist[0] || { dodgeDir: 0, guard: false, guardSince: 0, dizzy: false };
+  if (st.dizzy) return { kind: 'hit', dmg: p.power, impact };
+  if (st.dodgeDir !== 0) {
+    if (st.dodgeDir !== incoming) return { kind: 'miss', dmg: 0, impact };
+    return { kind: 'hit', dmg: p.power * 1.5, impact, clean: true }; // グローブと同じ側によけた=直撃
+  }
+  if (st.guard) {
+    if (impact - st.guardSince <= JUST_WINDOW) return { kind: 'just', dmg: 0, impact };
+    return { kind: 'guard', dmg: p.power * GUARD_MUL, impact };
+  }
+  return { kind: 'hit', dmg: p.power, impact };
+}
+function applyResult(res, defender) {
+  const model = defender === 'me' ? me : opp;
+  if (res.kind === 'miss') { if (defender === 'me') sfx.miss(); return; }
+  if (res.kind === 'just') {
+    if (defender === 'me') { me.justBoostUntil = mt() + JUST_TIME; sfx.just(); showCenter('ジャストガード！', 600); }
+    return;
+  }
+  model.hp -= res.dmg;
+  if (res.kind === 'guard') { if (defender === 'me') sfx.guard(); return; } // ガード時はふらふら蓄積なし
+  model.stagger += res.dmg;
+  if (defender === 'me') { flash(); sfx.hit(); showCenter(res.clean ? '直撃された！' : '', 500); if (!res.clean) showCenter('', 0); }
+  else { sfx.hit(); }
+  if (model.stagger >= STAGGER_MAX && mt() >= 0) {
+    model.stagger = 0;
+    model.dizzyUntil = res.impact + DIZZY_TIME;
+    if (defender === 'me') showCenter('ふらふら…！', 900);
+  }
+  checkKO();
+}
+
+// ===== 自分のアクション =====
+function tryPunch(side) { // side: -1=左, +1=右
+  if (!started || finished) return;
+  const t = mt(); if (t < 0 || t < me.punchCdUntil || t < me.dizzyUntil) return;
+  me.punchCdUntil = t + PUNCH_CD;
+  let power = PUNCH_POWER;
+  if (me.stam >= PUNCH_COST) me.stam -= PUNCH_COST; else { power *= 0.4; me.stam = 0; }
+  if (t < me.justBoostUntil) { power *= JUST_MUL; me.justBoostUntil = 0; showCenter('カウンター！', 500); }
+  me.seq++;
+  const p = { side, power, tick: t, seq: me.seq };
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'punch', side, power, tick: t, seq: me.seq }));
+  pending.push({ p, defender: 'opp' });
+  myPunchAnim[side < 0 ? 'L' : 'R'] = 1;
+}
+function tryDodge(dir) {
+  if (!started || finished) return;
+  const t = mt(); if (t < 0 || t < me.dodgeCdUntil || t < me.dizzyUntil) return;
+  me.dodgeDir = dir; me.dodgeUntil = t + DODGE_TIME; me.dodgeCdUntil = t + DODGE_CD;
+}
+function setGuard(on) {
+  if (!started || finished) return;
+  const t = mt();
+  if (on && !me.guard && t >= me.dizzyUntil) { me.guard = true; me.guardSince = t; }
+  if (!on) me.guard = false;
+}
+function onOppPunch(m) {
+  pending.push({ p: { side: m.side, power: m.power, tick: m.tick, seq: m.seq }, defender: 'me' });
+  oppPunchAnim[m.side < 0 ? 'R' : 'L'] = 1; // 相手の左手は自分から見て右側
+}
+function onOppState(s) {
+  if (!s) return;
+  opp.x = s.x; opp.dodgeDir = s.dodgeDir; opp.guard = s.guard; opp.dizzy = s.dizzy; opp.stam = s.stam;
+  oppHist.push({ mt: s.mt, dodgeDir: s.dodgeDir, guard: s.guard, guardSince: s.guardSince, dizzy: s.dizzy });
+  while (oppHist.length && oppHist[0].mt < mt() - 3000) oppHist.shift();
+  // HP照合：相手自身のHP（本人の申告）が正。自分の計算と違えば合わせる
+  if (typeof s.hp === 'number' && Math.abs(s.hp - opp.hp) > 0.01) opp.hp = s.hp;
+  updateHud();
+}
+
+// ===== 入力 =====
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.repeat) return; keys[e.code] = true;
+  if (e.code === 'KeyZ' || e.code === 'KeyJ') tryPunch(-1);
+  if (e.code === 'KeyX' || e.code === 'KeyK') tryPunch(1);
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') tryDodge(-1);
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') tryDodge(1);
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') setGuard(true);
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'ArrowDown' || e.code === 'KeyS') setGuard(false); });
+function bindBtn(id, down, up) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); down(); });
+  if (up) { el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up); }
+}
+bindBtn('btnPL', () => tryPunch(-1));
+bindBtn('btnPR', () => tryPunch(1));
+bindBtn('btnDL', () => tryDodge(-1));
+bindBtn('btnDR', () => tryDodge(1));
+bindBtn('btnG', () => setGuard(true), () => setGuard(false));
+
+// ===== HUD =====
+function updateHud() {
+  $('oppHpFill').style.width = Math.max(0, opp.hp / MAXHP * 100) + '%';
+  $('myHpFill').style.width = Math.max(0, me.hp / MAXHP * 100) + '%';
+  $('myStamFill').style.width = Math.max(0, me.stam / MAXSTAM * 100) + '%';
+  $('oppHpNum').textContent = Math.max(0, Math.ceil(opp.hp)) + ' / ' + MAXHP;
+  $('myHpNum').textContent = Math.max(0, Math.ceil(me.hp)) + ' / ' + MAXHP;
+}
+
+// ===== 状態送信（20Hz） =====
+setInterval(() => {
+  if (!started || !ws || ws.readyState !== 1) return;
+  const t = mt();
+  ws.send(JSON.stringify({
+    t: 'state', mt: t, x: me.x,
+    dodgeDir: (t < me.dodgeUntil) ? me.dodgeDir : 0,
+    guard: me.guard, guardSince: me.guardSince,
+    dizzy: t < me.dizzyUntil, hp: me.hp, stam: Math.round(me.stam), viewOpp: opp.hp
+  }));
+}, 50);
+
+// ===== メインループ =====
+let lastT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  const t = mt();
+  if (started && t >= 0) {
+    // スタミナ回復
+    me.stam = Math.min(MAXSTAM, me.stam + dt * 15);
+    // 自分の横位置（よけ中は横へ）
+    const dodging = t < me.dodgeUntil;
+    me.x = dodging ? me.dodgeDir * 0.55 : 0;
+    if (!dodging) me.dodgeDir = 0;
+    // 自分の履歴を記録
+    myHist.push({ mt: t, dodgeDir: dodging ? me.dodgeDir : 0, guard: me.guard, guardSince: me.guardSince, dizzy: t < me.dizzyUntil });
+    while (myHist.length && myHist[0].mt < t - 3000) myHist.shift();
+    // 着弾処理
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const it = pending[i];
+      if (t >= it.p.tick + TRAVEL) {
+        pending.splice(i, 1);
+        const res = resolvePunch(it.p, it.defender === 'me' ? myHist : oppHist);
+        applyResult(res, it.defender);
+        updateHud();
+      }
+    }
+    // カメラ（自分のよけで少しスウェイ）
+    camera.position.x = me.x * 0.45;
+    camera.position.y = 1.45 + Math.sin(now * 0.002) * 0.015;
+    // 自分のグローブ演出
+    [['L', myGloveL, -1], ['R', myGloveR, 1]].forEach(([k, g, s]) => {
+      if (myPunchAnim[k] > 0) {
+        myPunchAnim[k] = Math.max(0, myPunchAnim[k] - dt * 6);
+        const ph = Math.sin(myPunchAnim[k] * Math.PI);
+        g.position.set(GLOVE_HOME[k].x, GLOVE_HOME[k].y, GLOVE_HOME[k].z - ph * 0.55);
+      } else if (me.guard) {
+        g.position.set(s * 0.13, -0.12, -0.62);
+      } else {
+        g.position.copy(GLOVE_HOME[k]);
+      }
+    });
+    // 相手モデル演出（相手座標系→自分視点では左右反転）
+    const o = oppModel;
+    o.position.x = -opp.x + Math.sin(now * 0.0016) * 0.04;
+    const oDizzy = opp.dizzy || t < opp.dizzyUntil;
+    o.rotation.z = oDizzy ? Math.sin(now * 0.02) * 0.16 : (opp.dodgeDir !== 0 ? opp.dodgeDir * 0.18 : 0);
+    o.position.y = oDizzy ? -0.06 : Math.abs(Math.sin(now * 0.003)) * 0.03;
+    if (opp.ko || (finished && opp.hp <= 0)) { o.rotation.x = -Math.PI / 2.2; o.position.y = -0.55; }
+    const gl = o.userData.gloveL, gr = o.userData.gloveR;
+    if (oppPunchAnim.L > 0) { oppPunchAnim.L = Math.max(0, oppPunchAnim.L - dt * 6); gl.position.z = 0.25 + Math.sin(oppPunchAnim.L * Math.PI) * 1.9; }
+    else gl.position.z = 0.25;
+    if (oppPunchAnim.R > 0) { oppPunchAnim.R = Math.max(0, oppPunchAnim.R - dt * 6); gr.position.z = 0.25 + Math.sin(oppPunchAnim.R * Math.PI) * 1.9; }
+    else gr.position.z = 0.25;
+    if (opp.guard) { gl.position.set(-0.14, 1.45, 0.42); gr.position.set(0.14, 1.45, 0.42); }
+    else { gl.position.x = -0.45; gl.position.y = 1.25; gr.position.x = 0.45; gr.position.y = 1.25; if (oppPunchAnim.L <= 0) gl.position.z = 0.25; if (oppPunchAnim.R <= 0) gr.position.z = 0.25; }
+  }
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+updateHud();
+</script>
+</body>
+</html>
