@@ -621,8 +621,8 @@ function soloTick(now, rawDt) {
   me.hp = SG.pHP; me.stam = SG.pStam; opp.hp = Math.max(0, E.hp);
   updateHud();
   const dK = SG.dodgeT > 0 ? Math.sin(Math.min(1, 1 - SG.dodgeT / 0.38) * Math.PI) : 0;
-  camera.position.x = SG.dodgeDir * dK * 0.55;
-  camera.position.y = 1.62 - dK * 0.12;
+  camera.position.x = SG.dodgeDir * dK * 0.2;
+  camera.position.y = 1.62 - dK * 0.05;
   camera.position.z = 3.35;
   if (SG.wobbleT > 0) { camera.position.x += Math.sin(SG.time * 4.3) * 0.035 * Math.min(1, SG.wobbleT); }
   if (SG.shake > 0.01) { camera.position.x += (Math.random() - 0.5) * SG.shake * 0.07; camera.position.y += (Math.random() - 0.5) * SG.shake * 0.055; SG.shake *= Math.pow(0.86, rawDt * 60); }
@@ -631,7 +631,7 @@ function soloTick(now, rawDt) {
   camera.position.y -= playerDownK * 0.85;
   // 本家カメラ：敵の胸元を見下ろし、敵の横位置を少し追う
   camera.lookAt(E.x * 0.65, 1.22, -0.4);
-  let tiltZ = SG.dodgeDir * dK * 0.1 - playerDownK * 0.35;
+  let tiltZ = SG.dodgeDir * dK * 0.035 - playerDownK * 0.35;
   if (SG.wobbleT > 0) tiltZ += Math.sin(SG.time * 5.2) * 0.05 * Math.min(1, SG.wobbleT);
   camera.rotateZ(tiltZ);
   if (playerDownK > 0) camera.rotateX(playerDownK * 0.5);
