@@ -43,6 +43,12 @@
   #soloLevels { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:440px; max-height:38vh; overflow-y:auto; padding:4px; }
   #bossList { display:flex; flex-direction:column; gap:6px; align-items:center; }
   .hidden { display:none !important; }
+  #warnBanner { position:fixed; top:21%; left:50%; transform:translateX(-50%); z-index:6; text-align:center; pointer-events:none; }
+  #warnMain { display:inline-block; background:#d8242c; color:#fff; font-weight:bold; font-size:clamp(24px,6vw,44px); padding:8px 26px; border-radius:12px; border:3px solid #ffb3b8; box-shadow:0 4px 18px rgba(0,0,0,.5); }
+  #warnSub { margin-top:8px; color:#ffb020; font-weight:bold; font-size:clamp(16px,4vw,26px); text-shadow:0 2px 6px #000; }
+  #bestLine { font-size:14px; color:#ffd94d; }
+  .glovebtn { font-size:14px; font-weight:bold; padding:9px 14px; border-radius:10px; border:2px solid #667; background:#11182e; color:#cdd; cursor:pointer; }
+  .glovebtn.sel { border-color:#ffd94d; color:#ffd94d; background:#2a2410; }
 </style>
 </head>
 <body>
@@ -59,6 +65,7 @@
   <div class="bar small"><div id="myStamFill"></div></div>
 </div>
 <div id="subMsg"></div>
+<div id="warnBanner" class="hidden"><span id="warnMain"></span><div id="warnSub"></div></div>
 <div id="centerMsg"></div>
 
 <div id="controls">
@@ -74,8 +81,15 @@
 </div>
 
 <div class="overlay" id="lobby">
-  <h1>🥊 3Dボクシング<br>オンライン対戦</h1>
+  <h1 id="gameTitle">🥊 3Dボクシング<br>オンライン対戦</h1>
   <p>1人用・通常モードで腕を磨くか、ランダムマッチ／部屋コードで対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、↓ ＝ ガード（長押し）<br>スマホは画面のボタンでも操作できます。</p>
+  <div id="bestLine"></div>
+  <div>
+    <span style="font-size:13px; color:#cdd;">グローブ：</span>
+    <button class="glovebtn" id="glovePower">👊 パワー</button>
+    <button class="glovebtn" id="gloveSpeed">💨 スピード</button>
+    <button class="glovebtn" id="gloveStamina">🔋 スタミナ</button>
+  </div>
   <button class="bigbtn" id="btnSolo">🥊 1人用・通常モード（Lv1-50）</button>
   <button class="bigbtn" id="btnChallenge">🔥 1人用・チャレンジ（Lv51-100）</button>
   <button class="bigbtn" id="btnSuper">👹 スーパーハード</button>
@@ -130,7 +144,16 @@ let ws = null, myIdx = -1, roomCode = '';
 let cpuMode = false, randomWaiting = false, cpuTimer = null;
 const bot = { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} };
 let oppMaxHp = MAXHP, soloMode = false, soloLevel = 1, gameMode = null;
-let botCfg = { intMin: 480, intVar: 420, dodgeP: 0.55, guardCum: 0.80, power: PUNCH_POWER, feintP: 0, burst: 0 };
+let myMaxHp = MAXHP, myMaxStam = MAXSTAM, testMode = false;
+// グローブ選択（本家仕様：パワー／スピード／スタミナのどれか1つを強化）
+let gloveType = localStorage.getItem('boxingGlove') || 'power';
+function punchCd() { return gloveType === 'speed' ? 210 : PUNCH_CD; }
+function punchPower() { return gloveType === 'power' ? PUNCH_POWER + 3 : PUNCH_POWER; }
+function dodgeCd() { return gloveType === 'speed' ? 180 : DODGE_CD; }
+function stamCap() { return myMaxStam + (gloveType === 'stamina' ? 30 : 0); }
+// コンボ（連続ヒット）管理：攻撃側ごとに保持
+let comboMe = { n: 0, last: -99999 }, comboOpp = { n: 0, last: -99999 };
+let botCfg = { intMin: 480, intVar: 420, dodgeP: 0.55, guardCum: 0.80, power: PUNCH_POWER, feintP: 0, burst: 0, windup: 280 };
 function botCfgForLevel(L) {
   const t = (L - 1) / 49;
   const dodgeP = 0.05 + 0.50 * t;
@@ -138,7 +161,8 @@ function botCfgForLevel(L) {
     intMin: Math.round(1250 - 770 * t), intVar: Math.round(500 - 80 * t),
     dodgeP, guardCum: dodgeP + 0.05 + 0.20 * t,
     power: PUNCH_POWER + Math.round(9 * t),
-    hp: MAXHP + 6 * (L - 1), feintP: 0, burst: 0
+    hp: MAXHP + 6 * (L - 1), feintP: 0, burst: 0,
+    windup: Math.round(540 - 290 * t)
   };
 }
 function botCfgForChallenge(L) {
@@ -148,13 +172,14 @@ function botCfgForChallenge(L) {
     intMin: Math.round(480 - 130 * u), intVar: Math.round(420 - 120 * u),
     dodgeP, guardCum: Math.min(0.97, dodgeP + 0.25 + 0.10 * u),
     power: 19 + Math.round(6 * u),
-    hp: 424 + 4 * (L - 50), feintP: 0, burst: 0
+    hp: 424 + 4 * (L - 50), feintP: 0, burst: 0,
+    windup: Math.round(300 - 60 * u)
   };
 }
 const BOSSES = [
-  { name: 'スーパーまさる', hp: 200, cfg: { intMin: 430, intVar: 260, dodgeP: 0.68, guardCum: 0.82, power: 14, feintP: 0, burst: 0 } },
-  { name: '体力魔神たけし', hp: 600, cfg: { intMin: 560, intVar: 300, dodgeP: 0.35, guardCum: 0.60, power: 16, feintP: 0, burst: 2 } },
-  { name: 'チャンピョン ザグレブ', hp: 800, cfg: { intMin: 400, intVar: 240, dodgeP: 0.60, guardCum: 0.85, power: 25, feintP: 0.5, burst: 0 } }
+  { name: 'スーパーまさる', hp: 200, cfg: { intMin: 430, intVar: 260, dodgeP: 0.68, guardCum: 0.82, power: 14, feintP: 0, burst: 0, windup: 300 } },
+  { name: '体力魔神たけし', hp: 600, cfg: { intMin: 560, intVar: 300, dodgeP: 0.35, guardCum: 0.60, power: 16, feintP: 0, burst: 2, windup: 400 } },
+  { name: 'チャンピョン ザグレブ', hp: 800, cfg: { intMin: 400, intVar: 240, dodgeP: 0.60, guardCum: 0.85, power: 25, feintP: 0.5, burst: 0, windup: 280 } }
 ];
 let started = false, goTime = 0, finished = false;
 const mt = () => started ? performance.now() - goTime : -1;
@@ -172,6 +197,8 @@ let koSent = false;
 const $ = id => document.getElementById(id);
 function showCenter(txt, ms) { $('centerMsg').textContent = txt; if (ms) setTimeout(() => { if ($('centerMsg').textContent === txt) $('centerMsg').textContent = ''; }, ms); }
 function showSub(txt) { $('subMsg').textContent = txt; }
+function showWarn(main, sub) { $('warnMain').textContent = main; $('warnSub').textContent = sub; $('warnBanner').classList.remove('hidden'); }
+function hideWarn() { $('warnBanner').classList.add('hidden'); }
 function flash() { const f = $('flash'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 90); }
 
 // ===== 効果音（簡易シンセ） =====
@@ -250,29 +277,89 @@ spot.position.set(0, 6, 2); scene.add(spot);
 }
 function makeGlove(color) {
   const g = new THREE.Group();
-  const main = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshLambertMaterial({ color }));
-  main.scale.set(1, 0.9, 1.25); g.add(main);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.12, 10), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
-  cuff.rotation.x = Math.PI / 2; cuff.position.z = 0.18; g.add(cuff);
+  const main = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.36), new THREE.MeshLambertMaterial({ color }));
+  g.add(main);
+  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.14), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
+  cuff.position.z = 0.24; g.add(cuff);
   return g;
 }
-// 相手ボクサー
+function makeBoxGlove(color) {
+  const g = new THREE.Group();
+  const main = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.27, 0.33), new THREE.MeshLambertMaterial({ color }));
+  g.add(main);
+  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.12), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
+  cuff.position.z = -0.22; g.add(cuff);
+  return g;
+}
+// 相手ボクサー（本家と同じブロック体型：緑シャツ＋顔つき＋左右色違いグローブ）
 const oppModel = new THREE.Group();
+let oppMats = null;
 {
   const skin = new THREE.MeshLambertMaterial({ color: 0xe8b08a });
-  const suit = new THREE.MeshLambertMaterial({ color: 0xb02020 });
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), suit); torso.position.y = 1.05; oppModel.add(torso);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skin); head.position.y = 1.62; oppModel.add(head);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), suit); legL.position.set(-0.16, 0.31, 0); oppModel.add(legL);
+  const shirt = new THREE.MeshLambertMaterial({ color: 0x1f9e4d });
+  const pants = new THREE.MeshLambertMaterial({ color: 0x14532d });
+  const black = new THREE.MeshLambertMaterial({ color: 0x14161c });
+  const white = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.66, 0.36), shirt); torso.position.y = 1.08; oppModel.add(torso);
+  const waist = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.09, 0.37), white); waist.position.y = 0.73; oppModel.add(waist);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skin); head.position.y = 1.63; oppModel.add(head);
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.38), black); hair.position.y = 1.87; oppModel.add(hair);
+  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.3, 0.06), black); hairBack.position.set(0, 1.72, -0.16); oppModel.add(hairBack);
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.05, 0.02), black); brow.position.set(0, 1.71, 0.18); oppModel.add(brow);
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.075, 0.02), black); eyeL.position.set(-0.085, 1.62, 0.18); oppModel.add(eyeL);
+  const eyeR = eyeL.clone(); eyeR.position.x = 0.085; oppModel.add(eyeR);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.02), new THREE.MeshLambertMaterial({ color: 0x7a3b2e })); mouth.position.set(0, 1.48, 0.18); oppModel.add(mouth);
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.13), skin); armL.position.set(-0.42, 1.16, 0.06); armL.rotation.z = 0.22; oppModel.add(armL);
+  const armR = armL.clone(); armR.position.x = 0.42; armR.rotation.z = -0.22; oppModel.add(armR);
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.64, 0.23), pants); legL.position.set(-0.16, 0.37, 0); oppModel.add(legL);
   const legR = legL.clone(); legR.position.x = 0.16; oppModel.add(legR);
-  oppModel.userData.gloveL = makeGlove(0xd8242c); oppModel.userData.gloveL.position.set(-0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveL);
-  oppModel.userData.gloveR = makeGlove(0xd8242c); oppModel.userData.gloveR.position.set(0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveR);
+  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.35), white); shoeL.position.set(-0.16, 0.045, 0.05); oppModel.add(shoeL);
+  const shoeR = shoeL.clone(); shoeR.position.x = 0.16; oppModel.add(shoeR);
+  oppModel.userData.gloveL = makeBoxGlove(0xe8641e); oppModel.userData.gloveL.position.set(-0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveL);
+  oppModel.userData.gloveR = makeBoxGlove(0x1f9e4d); oppModel.userData.gloveR.position.set(0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveR);
+  // モンスター用の角（チャレンジLv90〜で表示）
+  const hornMat = new THREE.MeshLambertMaterial({ color: 0xe8e0c8 });
+  const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.3, 6), hornMat); hornL.position.set(-0.16, 2.02, 0); hornL.rotation.z = 0.35;
+  const hornR = hornL.clone(); hornR.position.x = 0.16; hornR.rotation.z = -0.35;
+  oppModel.userData.horns = [hornL, hornR];
+  hornL.visible = hornR.visible = false;
+  oppModel.add(hornL); oppModel.add(hornR);
+  oppMats = { skin, shirt, pants };
   oppModel.position.set(0, 0, 0);
   scene.add(oppModel);
 }
+// 敵の見た目（レベルごとに色が変わる／チャレンジ終盤はモンスター化／ボスは専用）
+const SKINS = [
+  { shirt: 0x1f9e4d, pants: 0x14532d, skin: 0xe8b08a },
+  { shirt: 0x2456d8, pants: 0x1c2c52, skin: 0xc68863 },
+  { shirt: 0xd8a024, pants: 0x5c4a1f, skin: 0x8a5a3b },
+  { shirt: 0xb03060, pants: 0x4a1f38, skin: 0xe8b08a },
+  { shirt: 0x24b8c8, pants: 0x14424a, skin: 0x6b4226 },
+  { shirt: 0xe8641e, pants: 0x5c2e10, skin: 0xe8b08a },
+  { shirt: 0x7a4fd0, pants: 0x2e1f4a, skin: 0xc68863 },
+  { shirt: 0xd8242c, pants: 0x4a1414, skin: 0xe8b08a }
+];
+function applySkin(skinDef, scale, monster) {
+  if (!oppMats) return;
+  oppMats.shirt.color.setHex(skinDef.shirt);
+  oppMats.pants.color.setHex(skinDef.pants);
+  oppMats.skin.color.setHex(skinDef.skin);
+  oppModel.scale.setScalar(scale || 1);
+  oppModel.userData.horns.forEach(h => { h.visible = !!monster; });
+}
+function applySkinForLevel(L, mode) {
+  if (mode === 'challenge' && L >= 90) { applySkin({ shirt: 0x4a1f6b, pants: 0x241233, skin: 0x7ec850 }, 1.18, true); return; }
+  applySkin(SKINS[(L - 1) % SKINS.length], 1, false);
+}
+const BOSS_SKINS = [
+  { shirt: 0xf2c41f, pants: 0x6b5510, skin: 0xe8b08a },
+  { shirt: 0xd8242c, pants: 0x4a1414, skin: 0xc68863 },
+  { shirt: 0xc9a227, pants: 0x22242c, skin: 0xe8b08a }
+];
+const BOSS_SCALES = [1, 1.3, 1.12];
 // 自分のグローブ（カメラ子要素）
-const myGloveL = makeGlove(0x2456d8); myGloveL.position.set(-0.38, -0.32, -0.75); camera.add(myGloveL);
-const myGloveR = makeGlove(0x2456d8); myGloveR.position.set(0.38, -0.32, -0.75); camera.add(myGloveR);
+const myGloveL = makeGlove(0xd8242c); myGloveL.position.set(-0.38, -0.32, -0.75); camera.add(myGloveL);
+const myGloveR = makeGlove(0xd8242c); myGloveR.position.set(0.38, -0.32, -0.75); camera.add(myGloveR);
 const GLOVE_HOME = { L: myGloveL.position.clone(), R: myGloveR.position.clone() };
 let myPunchAnim = { L: 0, R: 0 }, oppPunchAnim = { L: 0, R: 0 };
 
@@ -356,7 +443,7 @@ function renderLevels(mode) {
   $('bossList').classList.add('hidden');
   $('soloLevels').classList.remove('hidden');
   $('soloPanelTitle').textContent = (mode === 'challenge' ? 'チャレンジ' : '通常モード') + '：レベルを選んでください（勝つと次が解放）';
-  const un = mode === 'challenge' ? challengeUnlocked() : soloUnlocked();
+  const un = testMode ? 50 : (mode === 'challenge' ? challengeUnlocked() : soloUnlocked());
   const base = mode === 'challenge' ? 50 : 0;
   const box = $('soloLevels'); box.innerHTML = '';
   for (let i = 1; i <= un; i++) {
@@ -392,22 +479,50 @@ function startSolo(L, mode) {
   soloMode = true; gameMode = mode; soloLevel = L; cpuMode = true; myIdx = 0;
   const cfg = mode === 'challenge' ? botCfgForChallenge(L) : botCfgForLevel(L);
   botCfg = cfg; oppMaxHp = cfg.hp;
+  // 本家仕様：レベルと一緒に自分も成長（HP +5/レベル・最大350、スタミナ +2/レベル）
+  myMaxHp = Math.min(350, MAXHP + 5 * (L - 1));
+  myMaxStam = MAXSTAM + 2 * (L - 1);
+  applySkinForLevel(L, mode);
   roomCode = (mode === 'challenge' ? 'C' : 'Lv') + L;
   resetBot();
   $('soloPanel').classList.add('hidden');
   startMatch(Date.now() + 1200);
-  showSub((mode === 'challenge' ? 'チャレンジ' : '通常モード') + ' Lv' + L + '（あいてHP ' + cfg.hp + '）');
+  showSub((mode === 'challenge' ? 'チャレンジ' : '通常モード') + ' Lv' + L + '（あいてHP ' + cfg.hp + '／あなたHP ' + myMaxHp + '）');
 }
 function startBoss(i) {
   const boss = BOSSES[i];
   soloMode = true; gameMode = 'superhard'; soloLevel = i; cpuMode = true; myIdx = 0;
   botCfg = boss.cfg; oppMaxHp = boss.hp;
+  myMaxHp = 350; myMaxStam = MAXSTAM + 2 * 49;
+  applySkin(BOSS_SKINS[i], BOSS_SCALES[i], false);
   roomCode = 'BOSS' + i;
   resetBot();
   $('soloPanel').classList.add('hidden');
   startMatch(Date.now() + 1200);
   showSub('スーパーハード：' + boss.name + '（HP ' + boss.hp + '）');
 }
+// ベスト記録の表示とグローブ選択UI
+function refreshBest() {
+  const n = soloUnlocked() - 1, c = challengeUnlocked() - 1, s = bossDownList().length;
+  $('bestLine').textContent = 'ベスト： 通常 ' + n + '/50' + (n >= 50 ? '🏆' : '') + ' ・ 挑戦 ' + c + '/50' + (c >= 50 ? '🏆' : '') + ' ・ 超硬 ' + s + '/3';
+}
+function refreshGloveUI() {
+  [['glovePower', 'power'], ['gloveSpeed', 'speed'], ['gloveStamina', 'stamina']].forEach(([id, tp]) => {
+    $(id).classList.toggle('sel', gloveType === tp);
+    $(id).onclick = () => { gloveType = tp; localStorage.setItem('boxingGlove', tp); refreshGloveUI(); };
+  });
+}
+refreshBest(); refreshGloveUI();
+// 隠し機能（本家仕様）：タイトルを5回タップ or Lキーで全レベル解放。テストモード中は記録が付かない
+let titleTaps = [];
+$('gameTitle').addEventListener('click', () => {
+  const now = Date.now();
+  titleTaps = titleTaps.filter(x => now - x < 2500); titleTaps.push(now);
+  if (titleTaps.length >= 5 && !testMode) { testMode = true; showSub('テストモード：全レベル解放（記録は付きません）'); }
+});
+addEventListener('keydown', e => {
+  if (e.code === 'KeyL' && !testMode) { testMode = true; showSub('テストモード：全レベル解放（記録は付きません）'); }
+});
 $('btnCreate').onclick = () => { if (needConn()) ws.send(JSON.stringify({ t: 'create' })); };
 $('btnJoin').onclick = () => {
   const code = $('joinCode').value.trim().toUpperCase();
@@ -427,7 +542,7 @@ connect();
 
 // ===== CPU対戦（ランダムマッチ20秒フォールバック）=====
 function resetBot() {
-  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {}, burstLeft: 0 });
+  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {}, burstLeft: 0, windup: null, punchActiveUntil: 0 });
 }
 function startCpuFallback() {
   if (!randomWaiting || started) return;
@@ -461,41 +576,51 @@ setInterval(() => {
     }
     if (bot.guard && t > bot.guardUntil) bot.guard = false;
     if (!bot.guard && Math.random() < 0.02) { bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 400 + Math.random() * 400; }
-    // パンチ（間隔・威力はモード/レベル設定に従う。フェイントと連打はボスの特性）
-    if (!bot.guard && t >= bot.punchCdUntil) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      if (botCfg.feintP && bot.burstLeft <= 0 && Math.random() < botCfg.feintP) {
-        // フェイント：グローブだけ出して打たない
-        oppPunchAnim[side < 0 ? 'R' : 'L'] = 1;
-        bot.punchCdUntil = t + 320;
-      } else {
-        let power = botCfg.power;
-        if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; }
-        onOppPunch({ side, power, tick: t, seq: ++bot.seq });
-        if (bot.burstLeft > 0) {
-          bot.burstLeft--;
-          bot.punchCdUntil = t + 170; // 連打中は短い間隔
+    // パンチ：まず警告（右/左ストレート！）を出して、ため時間の後に打つ。フェイントは警告だけで打たない
+    if (bot.windup) {
+      if (t >= bot.windup.at) {
+        const w = bot.windup; bot.windup = null;
+        hideWarn();
+        if (w.feint) {
+          oppPunchAnim[w.side < 0 ? 'R' : 'L'] = 1; // フェイント：グローブだけ出す
         } else {
-          bot.punchCdUntil = t + botCfg.intMin + Math.random() * botCfg.intVar;
-          if (botCfg.burst && Math.random() < 0.5) bot.burstLeft = botCfg.burst;
+          bot.punchActiveUntil = t + TRAVEL + 150;
+          onOppPunch({ side: w.side, power: w.power, tick: t, seq: ++bot.seq });
         }
+      }
+    } else if (!bot.guard && t >= bot.punchCdUntil) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const isFeint = !!(botCfg.feintP && bot.burstLeft <= 0 && Math.random() < botCfg.feintP);
+      let power = botCfg.power;
+      if (!isFeint) { if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; } }
+      bot.windup = { side, power, feint: isFeint, at: t + botCfg.windup };
+      showWarn((side > 0 ? '右' : '左') + 'ストレート！', (side > 0 ? '右' : '左') + 'によけろ！');
+      if (bot.burstLeft > 0) { bot.burstLeft--; bot.punchCdUntil = bot.windup.at + 170; }
+      else {
+        bot.punchCdUntil = bot.windup.at + botCfg.intMin + Math.random() * botCfg.intVar;
+        if (botCfg.burst && Math.random() < 0.5) bot.burstLeft = botCfg.burst;
       }
     }
   } else {
     bot.guard = false;
+    if (bot.windup) { bot.windup = null; hideWarn(); } // ふらふらになったら予告は消える
   }
   const dodging = t < bot.dodgeUntil;
   onOppState({
     mt: t, x: dodging ? bot.dodgeDir * 0.55 : 0,
     dodgeDir: dodging ? bot.dodgeDir : 0,
     guard: bot.guard, guardSince: bot.guardSince,
-    dizzy, hp: opp.hp, stam: Math.round(bot.stam)
+    dizzy, hp: opp.hp, stam: Math.round(bot.stam),
+    punching: t < (bot.punchActiveUntil || 0)
   });
 }, 50);
 
 // ===== 試合進行 =====
 function startMatch(startAt) {
-  Object.assign(me, { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0 });
+  if (!soloMode) { myMaxHp = MAXHP; myMaxStam = MAXSTAM; applySkin(SKINS[0], 1, false); } // オンライン/CPU戦は素のステータス＋標準の見た目
+  Object.assign(me, { hp: myMaxHp, stam: stamCap(), stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0, punchActiveUntil: 0 });
+  comboMe = { n: 0, last: -99999 }; comboOpp = { n: 0, last: -99999 };
+  hideWarn();
   Object.assign(opp, { hp: oppMaxHp, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, guard: false, dizzy: false, ko: false });
   myHist = []; oppHist = []; pending = []; koSent = false; finished = false;
   $('lobby').classList.add('hidden');
@@ -515,6 +640,7 @@ function startMatch(startAt) {
 }
 function finishMatch(iWin) {
   finished = true;
+  hideWarn();
   sfx.ko();
   showCenter(iWin ? 'K.O. 勝利！' : 'K.O. 敗北…', 2500);
   setTimeout(() => {
@@ -524,7 +650,7 @@ function finishMatch(iWin) {
         const boss = BOSSES[soloLevel];
         if (iWin) {
           const down = bossDownList();
-          if (!down.includes(soloLevel)) { down.push(soloLevel); localStorage.setItem('boxingBossDown', JSON.stringify(down)); }
+          if (!testMode && !down.includes(soloLevel)) { down.push(soloLevel); localStorage.setItem('boxingBossDown', JSON.stringify(down)); }
           $('resultText').textContent = 'スーパーハード：' + boss.name + ' を倒した！★';
         } else {
           $('resultText').textContent = boss.name + ' にノックアウトされました。';
@@ -532,11 +658,11 @@ function finishMatch(iWin) {
       } else if (iWin) {
         if (gameMode === 'challenge') {
           const k = soloLevel - 50;
-          if (k >= challengeUnlocked() && k < 50) localStorage.setItem('boxingChallengeUnlocked', String(k + 1));
+          if (!testMode && k >= challengeUnlocked() && k < 50) localStorage.setItem('boxingChallengeUnlocked', String(k + 1));
           $('resultText').textContent = 'チャレンジ Lv' + soloLevel + ' クリア！' + (soloLevel < 100 ? ' 次はLv' + (soloLevel + 1) + '。' : ' チャレンジ全制覇！');
           if (soloLevel < 100) $('btnNextLevel').classList.remove('hidden');
         } else {
-          if (soloLevel >= soloUnlocked() && soloLevel < 50) localStorage.setItem('boxingSoloUnlocked', String(soloLevel + 1));
+          if (!testMode && soloLevel >= soloUnlocked() && soloLevel < 50) localStorage.setItem('boxingSoloUnlocked', String(soloLevel + 1));
           $('resultText').textContent = '通常モード Lv' + soloLevel + ' クリア！' + (soloLevel < 50 ? ' 次はLv' + (soloLevel + 1) + '。' : ' 通常モード全制覇！次はチャレンジへ。');
           if (soloLevel < 50) $('btnNextLevel').classList.remove('hidden');
         }
@@ -546,6 +672,7 @@ function finishMatch(iWin) {
     } else {
       $('resultText').textContent = iWin ? '相手をノックアウトしました。' : 'ノックアウトされました。';
     }
+    if (soloMode && testMode) $('resultText').textContent += '（テストモード：記録は付きません）';
     $('resultOverlay').style.display = 'flex';
   }, 1600);
 }
@@ -570,7 +697,9 @@ function resolvePunch(p, hist) {
   let st = null;
   for (let i = hist.length - 1; i >= 0; i--) { if (hist[i].mt <= impact) { st = hist[i]; break; } }
   if (!st) st = hist[0] || { dodgeDir: 0, guard: false, guardSince: 0, dizzy: false };
-  if (st.dizzy) return { kind: 'hit', dmg: p.power, impact };
+  // カウンター：パンチを出している最中の相手に当てると2倍
+  const ctr = st.punching ? 2 : 1;
+  if (st.dizzy) return { kind: 'hit', dmg: p.power * ctr, impact, counter: ctr > 1 };
   if (st.dodgeDir !== 0) {
     if (st.dodgeDir !== incoming) return { kind: 'miss', dmg: 0, impact };
     return { kind: 'hit', dmg: p.power * 1.5, impact, clean: true }; // グローブと同じ側によけた=直撃
@@ -579,10 +708,17 @@ function resolvePunch(p, hist) {
     if (impact - st.guardSince <= JUST_WINDOW) return { kind: 'just', dmg: 0, impact };
     return { kind: 'guard', dmg: p.power * GUARD_MUL, impact };
   }
-  return { kind: 'hit', dmg: p.power, impact };
+  return { kind: 'hit', dmg: p.power * ctr, impact, counter: ctr > 1 };
 }
 function applyResult(res, defender) {
   const model = defender === 'me' ? me : opp;
+  // コンボ：短い間隔で当て続けると3発目からダメージ2倍（Web版はパンチ間隔に合わせて0.9秒窓）。外す/防ぐと途切れる
+  const atkCombo = defender === 'me' ? comboOpp : comboMe;
+  if (res.kind === 'hit') {
+    atkCombo.n = (res.impact - atkCombo.last <= 900) ? atkCombo.n + 1 : 1;
+    atkCombo.last = res.impact;
+    if (atkCombo.n >= 3) { res.dmg *= 2; res.combo = true; }
+  } else { atkCombo.n = 0; }
   if (res.kind === 'miss') { if (defender === 'me') sfx.miss(); return; }
   if (res.kind === 'just') {
     if (defender === 'me') { me.justBoostUntil = mt() + JUST_TIME; sfx.just(); showCenter('ジャストガード！', 600); }
@@ -591,8 +727,8 @@ function applyResult(res, defender) {
   model.hp -= res.dmg;
   if (res.kind === 'guard') { if (defender === 'me') sfx.guard(); return; } // ガード時はふらふら蓄積なし
   model.stagger += res.dmg * (defender === 'opp' && gameMode === 'challenge' ? 1.2 : 1); // チャレンジは相手がふらふらになりやすい
-  if (defender === 'me') { flash(); sfx.hit(); showCenter(res.clean ? '直撃された！' : '', 500); if (!res.clean) showCenter('', 0); }
-  else { sfx.hit(); }
+  if (defender === 'me') { flash(); sfx.hit(); if (res.clean) showCenter('直撃された！', 500); else if (res.counter) showCenter('カウンターされた！', 500); }
+  else { sfx.hit(); if (res.combo) showCenter('コンボ！ダメージ2倍', 500); else if (res.counter) showCenter('クリーンヒット！', 500); }
   if (model.stagger >= STAGGER_MAX && mt() >= 0) {
     model.stagger = 0;
     model.dizzyUntil = res.impact + DIZZY_TIME * (defender === 'opp' && gameMode === 'challenge' ? 1.3 : 1);
@@ -605,8 +741,9 @@ function applyResult(res, defender) {
 function tryPunch(side) { // side: -1=左, +1=右
   if (!started || finished) return;
   const t = mt(); if (t < 0 || t < me.punchCdUntil || t < me.dizzyUntil) return;
-  me.punchCdUntil = t + PUNCH_CD;
-  let power = PUNCH_POWER;
+  me.punchCdUntil = t + punchCd();
+  me.punchActiveUntil = t + TRAVEL + 150;
+  let power = punchPower();
   if (me.stam >= PUNCH_COST) me.stam -= PUNCH_COST; else { power *= 0.4; me.stam = 0; }
   if (t < me.justBoostUntil) { power *= JUST_MUL; me.justBoostUntil = 0; showCenter('カウンター！', 500); }
   me.seq++;
@@ -618,7 +755,7 @@ function tryPunch(side) { // side: -1=左, +1=右
 function tryDodge(dir) {
   if (!started || finished) return;
   const t = mt(); if (t < 0 || t < me.dodgeCdUntil || t < me.dizzyUntil) return;
-  me.dodgeDir = dir; me.dodgeUntil = t + DODGE_TIME; me.dodgeCdUntil = t + DODGE_CD;
+  me.dodgeDir = dir; me.dodgeUntil = t + DODGE_TIME; me.dodgeCdUntil = t + dodgeCd();
 }
 function setGuard(on) {
   if (!started || finished) return;
@@ -633,7 +770,7 @@ function onOppPunch(m) {
 function onOppState(s) {
   if (!s) return;
   opp.x = s.x; opp.dodgeDir = s.dodgeDir; opp.guard = s.guard; opp.dizzy = s.dizzy; opp.stam = s.stam;
-  oppHist.push({ mt: s.mt, dodgeDir: s.dodgeDir, guard: s.guard, guardSince: s.guardSince, dizzy: s.dizzy });
+  oppHist.push({ mt: s.mt, dodgeDir: s.dodgeDir, guard: s.guard, guardSince: s.guardSince, dizzy: s.dizzy, punching: !!s.punching });
   while (oppHist.length && oppHist[0].mt < mt() - 3000) oppHist.shift();
   // HP照合：相手自身のHP（本人の申告）が正。自分の計算と違えば合わせる
   if (typeof s.hp === 'number' && Math.abs(s.hp - opp.hp) > 0.01) opp.hp = s.hp;
@@ -665,10 +802,10 @@ bindBtn('btnG', () => setGuard(true), () => setGuard(false));
 // ===== HUD =====
 function updateHud() {
   $('oppHpFill').style.width = Math.max(0, opp.hp / oppMaxHp * 100) + '%';
-  $('myHpFill').style.width = Math.max(0, me.hp / MAXHP * 100) + '%';
-  $('myStamFill').style.width = Math.max(0, me.stam / MAXSTAM * 100) + '%';
+  $('myHpFill').style.width = Math.max(0, me.hp / myMaxHp * 100) + '%';
+  $('myStamFill').style.width = Math.max(0, me.stam / stamCap() * 100) + '%';
   $('oppHpNum').textContent = Math.max(0, Math.ceil(opp.hp)) + ' / ' + oppMaxHp;
-  $('myHpNum').textContent = Math.max(0, Math.ceil(me.hp)) + ' / ' + MAXHP;
+  $('myHpNum').textContent = Math.max(0, Math.ceil(me.hp)) + ' / ' + myMaxHp;
 }
 
 // ===== 状態送信（20Hz） =====
@@ -679,7 +816,8 @@ setInterval(() => {
     t: 'state', mt: t, x: me.x,
     dodgeDir: (t < me.dodgeUntil) ? me.dodgeDir : 0,
     guard: me.guard, guardSince: me.guardSince,
-    dizzy: t < me.dizzyUntil, hp: me.hp, stam: Math.round(me.stam), viewOpp: opp.hp
+    dizzy: t < me.dizzyUntil, hp: me.hp, stam: Math.round(me.stam), viewOpp: opp.hp,
+    punching: t < (me.punchActiveUntil || 0)
   }));
 }, 50);
 
@@ -690,14 +828,14 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   const t = mt();
   if (started && t >= 0) {
-    // スタミナ回復
-    me.stam = Math.min(MAXSTAM, me.stam + dt * 15);
+    // スタミナ回復（本家仕様：通常は速め、相手がふらふら中は4倍速）
+    me.stam = Math.min(stamCap(), me.stam + dt * ((opp.dizzy || t < opp.dizzyUntil) ? 60 : 18));
     // 自分の横位置（よけ中は横へ）
     const dodging = t < me.dodgeUntil;
     me.x = dodging ? me.dodgeDir * 0.55 : 0;
     if (!dodging) me.dodgeDir = 0;
     // 自分の履歴を記録
-    myHist.push({ mt: t, dodgeDir: dodging ? me.dodgeDir : 0, guard: me.guard, guardSince: me.guardSince, dizzy: t < me.dizzyUntil });
+    myHist.push({ mt: t, dodgeDir: dodging ? me.dodgeDir : 0, guard: me.guard, guardSince: me.guardSince, dizzy: t < me.dizzyUntil, punching: t < (me.punchActiveUntil || 0) });
     while (myHist.length && myHist[0].mt < t - 3000) myHist.shift();
     // 着弾処理
     for (let i = pending.length - 1; i >= 0; i--) {
