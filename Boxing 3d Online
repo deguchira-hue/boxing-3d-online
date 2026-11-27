@@ -37,6 +37,11 @@
   #roomCodeDisp { font-size:34px; letter-spacing:.35em; font-weight:bold; color:#ffd94d; }
   #lobbyStatus, #resultStatus { font-size:14px; color:#ffd94d; min-height:20px; }
   #resultOverlay { display:none; }
+  #connStatus { font-size:13px; color:#9fd; min-height:18px; }
+  .lvlbtn { font-size:16px; font-weight:bold; padding:10px 0; width:52px; border-radius:10px; border:none; background:#3a4a7a; color:#fff; cursor:pointer; }
+  .lvlbtn.now { background:#e8a020; color:#201404; }
+  #soloLevels { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:440px; max-height:38vh; overflow-y:auto; padding:4px; }
+  #bossList { display:flex; flex-direction:column; gap:6px; align-items:center; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -70,7 +75,16 @@
 
 <div class="overlay" id="lobby">
   <h1>🥊 3Dボクシング<br>オンライン対戦</h1>
-  <p>ランダムマッチで誰かと対戦するか、部屋を作って友達の部屋コードを入力して対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、↓ ＝ ガード（長押し）<br>スマホは画面のボタンでも操作できます。</p>
+  <p>1人用・通常モードで腕を磨くか、ランダムマッチ／部屋コードで対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、↓ ＝ ガード（長押し）<br>スマホは画面のボタンでも操作できます。</p>
+  <button class="bigbtn" id="btnSolo">🥊 1人用・通常モード（Lv1-50）</button>
+  <button class="bigbtn" id="btnChallenge">🔥 1人用・チャレンジ（Lv51-100）</button>
+  <button class="bigbtn" id="btnSuper">👹 スーパーハード</button>
+  <div id="soloPanel" class="hidden">
+    <p id="soloPanelTitle">レベルを選んでください（勝つと次のレベルが解放されます）</p>
+    <div id="soloLevels"></div>
+    <div id="bossList" class="hidden"></div>
+    <button class="bigbtn sub" id="btnSoloBack" style="margin-top:10px">もどる</button>
+  </div>
   <button class="bigbtn" id="btnRandom">🎲 ランダムマッチ</button>
   <button class="bigbtn sub hidden" id="btnRandomCancel">探すのをやめる</button>
   <button class="bigbtn" id="btnCreate">部屋を作る</button>
@@ -79,6 +93,7 @@
   </div>
   <button class="bigbtn sub" id="btnJoin">部屋に入る</button>
   <div id="roomCodeDisp" class="hidden"></div>
+  <div id="connStatus">サーバーに接続中…</div>
   <div id="lobbyStatus"></div>
 </div>
 
@@ -86,13 +101,23 @@
   <h1 id="resultTitle">K.O.</h1>
   <p id="resultText"></p>
   <button class="bigbtn" id="btnRematch">再戦する</button>
+  <button class="bigbtn hidden" id="btnNextLevel">次のレベルへ ▶</button>
   <div id="resultStatus"></div>
   <button class="bigbtn sub" id="btnBackLobby">ロビーに戻る</button>
 </div>
 
 <script src="three.min.js"></script>
 <script>
+if (typeof THREE === 'undefined') {
+  document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
+}
+</script>
+<script>
 'use strict';
+window.addEventListener('error', (e) => {
+  const el = document.getElementById('connStatus');
+  if (el && e.message && !el.dataset.errShown) { el.dataset.errShown = '1'; el.textContent = 'エラーが発生しました: ' + e.message; }
+});
 // ===== 定数（両クライアント共通の決定論的ルール） =====
 const MAXHP = 130, MAXSTAM = 100;
 const PUNCH_POWER = 10, PUNCH_COST = 12, PUNCH_CD = 260, TRAVEL = 120; // ms
@@ -104,6 +129,33 @@ const GUARD_MUL = 0.1, JUST_WINDOW = 150, JUST_TIME = 1000, JUST_MUL = 3;
 let ws = null, myIdx = -1, roomCode = '';
 let cpuMode = false, randomWaiting = false, cpuTimer = null;
 const bot = { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} };
+let oppMaxHp = MAXHP, soloMode = false, soloLevel = 1, gameMode = null;
+let botCfg = { intMin: 480, intVar: 420, dodgeP: 0.55, guardCum: 0.80, power: PUNCH_POWER, feintP: 0, burst: 0 };
+function botCfgForLevel(L) {
+  const t = (L - 1) / 49;
+  const dodgeP = 0.05 + 0.50 * t;
+  return {
+    intMin: Math.round(1250 - 770 * t), intVar: Math.round(500 - 80 * t),
+    dodgeP, guardCum: dodgeP + 0.05 + 0.20 * t,
+    power: PUNCH_POWER + Math.round(9 * t),
+    hp: MAXHP + 6 * (L - 1), feintP: 0, burst: 0
+  };
+}
+function botCfgForChallenge(L) {
+  const u = (L - 50) / 50;
+  const dodgeP = 0.55 + 0.20 * u;
+  return {
+    intMin: Math.round(480 - 130 * u), intVar: Math.round(420 - 120 * u),
+    dodgeP, guardCum: Math.min(0.97, dodgeP + 0.25 + 0.10 * u),
+    power: 19 + Math.round(6 * u),
+    hp: 424 + 4 * (L - 50), feintP: 0, burst: 0
+  };
+}
+const BOSSES = [
+  { name: 'スーパーまさる', hp: 200, cfg: { intMin: 430, intVar: 260, dodgeP: 0.68, guardCum: 0.82, power: 14, feintP: 0, burst: 0 } },
+  { name: '体力魔神たけし', hp: 600, cfg: { intMin: 560, intVar: 300, dodgeP: 0.35, guardCum: 0.60, power: 16, feintP: 0, burst: 2 } },
+  { name: 'チャンピョン ザグレブ', hp: 800, cfg: { intMin: 400, intVar: 240, dodgeP: 0.60, guardCum: 0.85, power: 25, feintP: 0.5, burst: 0 } }
+];
 let started = false, goTime = 0, finished = false;
 const mt = () => started ? performance.now() - goTime : -1;
 
@@ -143,13 +195,23 @@ const sfx = {
 };
 
 // ===== Three.js シーン =====
+if (typeof THREE === 'undefined') {
+  $('connStatus').textContent = '3Dライブラリを読み込めませんでした。通信環境を確認して再読み込みしてください。';
+  throw new Error('THREE is not loaded');
+}
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0e1a);
 scene.fog = new THREE.Fog(0x0b0e1a, 9, 20);
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 60);
 camera.position.set(0, 1.45, 3.1);
 scene.add(camera);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (e) {
+  $('connStatus').textContent = 'このブラウザでは3D（WebGL）が使えません。Chromeなど別のブラウザで開いてください。';
+  throw e;
+}
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 $('game').appendChild(renderer.domElement);
@@ -217,6 +279,10 @@ let myPunchAnim = { L: 0, R: 0 }, oppPunchAnim = { L: 0, R: 0 };
 // ===== ネットワーク =====
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  const sock = ws;
+  $('connStatus').textContent = 'サーバーに接続中…';
+  sock.onopen = () => { $('connStatus').textContent = '接続OK（オンライン対戦できます）'; };
+  setTimeout(() => { if (sock.readyState !== 1) $('connStatus').textContent = 'サーバー起動中…（無料プランは起きるまで最大1分ほど。そのまま待ってね）'; }, 6000);
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.t === 'room') {
@@ -263,7 +329,10 @@ function connect() {
       setTimeout(() => { $('resultOverlay').style.display = 'none'; $('lobby').classList.remove('hidden'); resetLobby(); }, 1200);
     }
   };
-  ws.onclose = () => { $('lobbyStatus').textContent = 'サーバーとの接続が切れました。ページを再読み込みしてください。'; };
+  ws.onclose = () => {
+    $('connStatus').textContent = '接続が切れました。再接続します…';
+    if (!started) setTimeout(() => { if (!ws || ws.readyState === 3) connect(); }, 3000);
+  };
 }
 function resetLobby() {
   $('btnCreate').disabled = false; $('btnJoin').disabled = false; $('btnRandom').disabled = false;
@@ -271,32 +340,101 @@ function resetLobby() {
   $('roomCodeDisp').classList.add('hidden');
   $('lobbyStatus').textContent = '';
 }
-$('btnRandom').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'random' })); };
+function needConn() {
+  if (ws && ws.readyState === 1) return true;
+  $('lobbyStatus').textContent = 'まだサーバーに接続できていません。上の表示が「接続OK」になってから押してね。';
+  if (!ws || ws.readyState === 3) connect();
+  return false;
+}
+$('btnRandom').onclick = () => { if (needConn()) ws.send(JSON.stringify({ t: 'random' })); };
 $('btnRandomCancel').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' })); };
-$('btnCreate').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'create' })); };
+// ===== 1人用モード（通常／チャレンジ／スーパーハード）=====
+function unlockGet(key) { return Math.max(1, parseInt(localStorage.getItem(key) || '1', 10) || 1); }
+function soloUnlocked() { return Math.min(50, unlockGet('boxingSoloUnlocked')); }
+function challengeUnlocked() { return Math.min(50, unlockGet('boxingChallengeUnlocked')); }
+function renderLevels(mode) {
+  $('bossList').classList.add('hidden');
+  $('soloLevels').classList.remove('hidden');
+  $('soloPanelTitle').textContent = (mode === 'challenge' ? 'チャレンジ' : '通常モード') + '：レベルを選んでください（勝つと次が解放）';
+  const un = mode === 'challenge' ? challengeUnlocked() : soloUnlocked();
+  const base = mode === 'challenge' ? 50 : 0;
+  const box = $('soloLevels'); box.innerHTML = '';
+  for (let i = 1; i <= un; i++) {
+    const L = base + i;
+    const b = document.createElement('button');
+    b.className = 'lvlbtn' + (i === un ? ' now' : '');
+    b.textContent = L;
+    b.onclick = () => startSolo(L, mode);
+    box.appendChild(b);
+  }
+}
+function bossDownList() { try { return JSON.parse(localStorage.getItem('boxingBossDown') || '[]'); } catch (e) { return []; } }
+function renderBosses() {
+  $('soloLevels').classList.add('hidden');
+  $('bossList').classList.remove('hidden');
+  $('soloPanelTitle').textContent = 'スーパーハード：ボスを選んでください';
+  const down = bossDownList();
+  const box = $('bossList'); box.innerHTML = '';
+  BOSSES.forEach((boss, i) => {
+    const b = document.createElement('button');
+    b.className = 'bigbtn sub';
+    b.style.margin = '4px';
+    b.textContent = (down.includes(i) ? '★ ' : '') + boss.name + '（HP ' + boss.hp + '）';
+    b.onclick = () => startBoss(i);
+    box.appendChild(b);
+  });
+}
+$('btnSolo').onclick = () => { renderLevels('normal'); $('soloPanel').classList.remove('hidden'); };
+$('btnChallenge').onclick = () => { renderLevels('challenge'); $('soloPanel').classList.remove('hidden'); };
+$('btnSuper').onclick = () => { renderBosses(); $('soloPanel').classList.remove('hidden'); };
+$('btnSoloBack').onclick = () => { $('soloPanel').classList.add('hidden'); };
+function startSolo(L, mode) {
+  soloMode = true; gameMode = mode; soloLevel = L; cpuMode = true; myIdx = 0;
+  const cfg = mode === 'challenge' ? botCfgForChallenge(L) : botCfgForLevel(L);
+  botCfg = cfg; oppMaxHp = cfg.hp;
+  roomCode = (mode === 'challenge' ? 'C' : 'Lv') + L;
+  resetBot();
+  $('soloPanel').classList.add('hidden');
+  startMatch(Date.now() + 1200);
+  showSub((mode === 'challenge' ? 'チャレンジ' : '通常モード') + ' Lv' + L + '（あいてHP ' + cfg.hp + '）');
+}
+function startBoss(i) {
+  const boss = BOSSES[i];
+  soloMode = true; gameMode = 'superhard'; soloLevel = i; cpuMode = true; myIdx = 0;
+  botCfg = boss.cfg; oppMaxHp = boss.hp;
+  roomCode = 'BOSS' + i;
+  resetBot();
+  $('soloPanel').classList.add('hidden');
+  startMatch(Date.now() + 1200);
+  showSub('スーパーハード：' + boss.name + '（HP ' + boss.hp + '）');
+}
+$('btnCreate').onclick = () => { if (needConn()) ws.send(JSON.stringify({ t: 'create' })); };
 $('btnJoin').onclick = () => {
   const code = $('joinCode').value.trim().toUpperCase();
   if (code.length < 4) { $('lobbyStatus').textContent = '部屋コードは4〜6文字です。'; return; }
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', code }));
+  if (needConn()) ws.send(JSON.stringify({ t: 'join', code }));
 };
 $('btnRematch').onclick = () => {
+  if (soloMode) { if (gameMode === 'superhard') startBoss(soloLevel); else startSolo(soloLevel, gameMode); return; }
   if (cpuMode) { resetBot(); $('resultOverlay').style.display = 'none'; startMatch(Date.now() + 1200); showSub('CPU（Lv50）と対戦中'); return; }
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'rematch' }));
   $('resultStatus').textContent = '再戦を希望しました。相手の合意を待っています…';
   $('btnRematch').disabled = true;
 };
+$('btnNextLevel').onclick = () => { startSolo(soloLevel + 1, gameMode); };
 $('btnBackLobby').onclick = () => { location.reload(); };
 connect();
 
 // ===== CPU対戦（ランダムマッチ20秒フォールバック）=====
 function resetBot() {
-  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {} });
+  Object.assign(bot, { stam: MAXSTAM, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, guardUntil: 0, punchCdUntil: 0, seq: 0, reacted: {}, burstLeft: 0 });
 }
 function startCpuFallback() {
   if (!randomWaiting || started) return;
   randomWaiting = false;
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' }));
   cpuMode = true; myIdx = 0; roomCode = 'CPU';
+  soloMode = false; gameMode = null; botCfg = botCfgForLevel(50); oppMaxHp = MAXHP;
   resetBot();
   $('lobbyStatus').textContent = 'マッチしなかったので、CPU（Lv50）と対戦します！';
   startMatch(Date.now() + 1200);
@@ -314,21 +452,34 @@ setInterval(() => {
       if (it.defender !== 'opp' || bot.reacted[it.p.seq]) continue;
       bot.reacted[it.p.seq] = true;
       const r = Math.random();
-      if (r < 0.55 && t >= bot.dodgeCdUntil) {
+      if (r < botCfg.dodgeP && t >= bot.dodgeCdUntil) {
         bot.dodgeDir = it.p.side; bot.dodgeUntil = t + DODGE_TIME; bot.dodgeCdUntil = t + DODGE_CD;
         bot.guard = false;
-      } else if (r < 0.80 && !bot.guard) {
+      } else if (r < botCfg.guardCum && !bot.guard) {
         bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 450 + Math.random() * 500;
       }
     }
     if (bot.guard && t > bot.guardUntil) bot.guard = false;
     if (!bot.guard && Math.random() < 0.02) { bot.guard = true; bot.guardSince = t; bot.guardUntil = t + 400 + Math.random() * 400; }
-    // パンチ（約0.5〜0.9秒間隔）
+    // パンチ（間隔・威力はモード/レベル設定に従う。フェイントと連打はボスの特性）
     if (!bot.guard && t >= bot.punchCdUntil) {
-      bot.punchCdUntil = t + 480 + Math.random() * 420;
-      let power = PUNCH_POWER;
-      if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; }
-      onOppPunch({ side: Math.random() < 0.5 ? -1 : 1, power, tick: t, seq: ++bot.seq });
+      const side = Math.random() < 0.5 ? -1 : 1;
+      if (botCfg.feintP && bot.burstLeft <= 0 && Math.random() < botCfg.feintP) {
+        // フェイント：グローブだけ出して打たない
+        oppPunchAnim[side < 0 ? 'R' : 'L'] = 1;
+        bot.punchCdUntil = t + 320;
+      } else {
+        let power = botCfg.power;
+        if (bot.stam >= PUNCH_COST) bot.stam -= PUNCH_COST; else { power *= 0.4; bot.stam = 0; }
+        onOppPunch({ side, power, tick: t, seq: ++bot.seq });
+        if (bot.burstLeft > 0) {
+          bot.burstLeft--;
+          bot.punchCdUntil = t + 170; // 連打中は短い間隔
+        } else {
+          bot.punchCdUntil = t + botCfg.intMin + Math.random() * botCfg.intVar;
+          if (botCfg.burst && Math.random() < 0.5) bot.burstLeft = botCfg.burst;
+        }
+      }
     }
   } else {
     bot.guard = false;
@@ -345,11 +496,12 @@ setInterval(() => {
 // ===== 試合進行 =====
 function startMatch(startAt) {
   Object.assign(me, { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0 });
-  Object.assign(opp, { hp: MAXHP, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, guard: false, dizzy: false, ko: false });
+  Object.assign(opp, { hp: oppMaxHp, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, guard: false, dizzy: false, ko: false });
   myHist = []; oppHist = []; pending = []; koSent = false; finished = false;
   $('lobby').classList.add('hidden');
   $('resultOverlay').style.display = 'none';
   $('btnRematch').disabled = false; $('resultStatus').textContent = '';
+  $('btnNextLevel').classList.add('hidden');
   $('controls').style.display = 'flex';
   const delay = Math.max(0, startAt - Date.now());
   goTime = performance.now() + delay;
@@ -367,7 +519,33 @@ function finishMatch(iWin) {
   showCenter(iWin ? 'K.O. 勝利！' : 'K.O. 敗北…', 2500);
   setTimeout(() => {
     $('resultTitle').textContent = iWin ? '🏆 勝利！' : '敗北…';
-    $('resultText').textContent = iWin ? '相手をノックアウトしました。' : 'ノックアウトされました。';
+    if (soloMode) {
+      if (gameMode === 'superhard') {
+        const boss = BOSSES[soloLevel];
+        if (iWin) {
+          const down = bossDownList();
+          if (!down.includes(soloLevel)) { down.push(soloLevel); localStorage.setItem('boxingBossDown', JSON.stringify(down)); }
+          $('resultText').textContent = 'スーパーハード：' + boss.name + ' を倒した！★';
+        } else {
+          $('resultText').textContent = boss.name + ' にノックアウトされました。';
+        }
+      } else if (iWin) {
+        if (gameMode === 'challenge') {
+          const k = soloLevel - 50;
+          if (k >= challengeUnlocked() && k < 50) localStorage.setItem('boxingChallengeUnlocked', String(k + 1));
+          $('resultText').textContent = 'チャレンジ Lv' + soloLevel + ' クリア！' + (soloLevel < 100 ? ' 次はLv' + (soloLevel + 1) + '。' : ' チャレンジ全制覇！');
+          if (soloLevel < 100) $('btnNextLevel').classList.remove('hidden');
+        } else {
+          if (soloLevel >= soloUnlocked() && soloLevel < 50) localStorage.setItem('boxingSoloUnlocked', String(soloLevel + 1));
+          $('resultText').textContent = '通常モード Lv' + soloLevel + ' クリア！' + (soloLevel < 50 ? ' 次はLv' + (soloLevel + 1) + '。' : ' 通常モード全制覇！次はチャレンジへ。');
+          if (soloLevel < 50) $('btnNextLevel').classList.remove('hidden');
+        }
+      } else {
+        $('resultText').textContent = (gameMode === 'challenge' ? 'チャレンジ' : '通常モード') + ' Lv' + soloLevel + ' でノックアウトされました。';
+      }
+    } else {
+      $('resultText').textContent = iWin ? '相手をノックアウトしました。' : 'ノックアウトされました。';
+    }
     $('resultOverlay').style.display = 'flex';
   }, 1600);
 }
@@ -412,12 +590,12 @@ function applyResult(res, defender) {
   }
   model.hp -= res.dmg;
   if (res.kind === 'guard') { if (defender === 'me') sfx.guard(); return; } // ガード時はふらふら蓄積なし
-  model.stagger += res.dmg;
+  model.stagger += res.dmg * (defender === 'opp' && gameMode === 'challenge' ? 1.2 : 1); // チャレンジは相手がふらふらになりやすい
   if (defender === 'me') { flash(); sfx.hit(); showCenter(res.clean ? '直撃された！' : '', 500); if (!res.clean) showCenter('', 0); }
   else { sfx.hit(); }
   if (model.stagger >= STAGGER_MAX && mt() >= 0) {
     model.stagger = 0;
-    model.dizzyUntil = res.impact + DIZZY_TIME;
+    model.dizzyUntil = res.impact + DIZZY_TIME * (defender === 'opp' && gameMode === 'challenge' ? 1.3 : 1);
     if (defender === 'me') showCenter('ふらふら…！', 900);
   }
   checkKO();
@@ -486,10 +664,10 @@ bindBtn('btnG', () => setGuard(true), () => setGuard(false));
 
 // ===== HUD =====
 function updateHud() {
-  $('oppHpFill').style.width = Math.max(0, opp.hp / MAXHP * 100) + '%';
+  $('oppHpFill').style.width = Math.max(0, opp.hp / oppMaxHp * 100) + '%';
   $('myHpFill').style.width = Math.max(0, me.hp / MAXHP * 100) + '%';
   $('myStamFill').style.width = Math.max(0, me.stam / MAXSTAM * 100) + '%';
-  $('oppHpNum').textContent = Math.max(0, Math.ceil(opp.hp)) + ' / ' + MAXHP;
+  $('oppHpNum').textContent = Math.max(0, Math.ceil(opp.hp)) + ' / ' + oppMaxHp;
   $('myHpNum').textContent = Math.max(0, Math.ceil(me.hp)) + ' / ' + MAXHP;
 }
 
