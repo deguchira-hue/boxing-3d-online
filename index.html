@@ -275,91 +275,118 @@ spot.position.set(0, 6, 2); scene.add(spot);
     scene.add(c);
   }
 }
-function makeGlove(color) {
-  const g = new THREE.Group();
-  const main = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.36), new THREE.MeshLambertMaterial({ color }));
-  g.add(main);
-  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.14), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
-  cuff.position.z = 0.24; g.add(cuff);
-  return g;
+function lam(color) { return new THREE.MeshLambertMaterial({ color }); }
+function box3(w, h, d, material, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z); parent.add(m); return m;
 }
-function makeBoxGlove(color) {
-  const g = new THREE.Group();
-  const main = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.27, 0.33), new THREE.MeshLambertMaterial({ color }));
-  g.add(main);
-  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.12), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 }));
-  cuff.position.z = -0.22; g.add(cuff);
-  return g;
-}
-// 相手ボクサー（本家と同じブロック体型：緑シャツ＋顔つき＋左右色違いグローブ）
+// 相手ボクサー（スペース版「3Dボクシング」の buildEnemy をそのまま移植）
 const oppModel = new THREE.Group();
-let oppMats = null;
-{
-  const skin = new THREE.MeshLambertMaterial({ color: 0xe8b08a });
-  const shirt = new THREE.MeshLambertMaterial({ color: 0x1f9e4d });
-  const pants = new THREE.MeshLambertMaterial({ color: 0x14532d });
-  const black = new THREE.MeshLambertMaterial({ color: 0x14161c });
-  const white = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.66, 0.36), shirt); torso.position.y = 1.08; oppModel.add(torso);
-  const waist = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.09, 0.37), white); waist.position.y = 0.73; oppModel.add(waist);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skin); head.position.y = 1.63; oppModel.add(head);
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.38), black); hair.position.y = 1.87; oppModel.add(hair);
-  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.3, 0.06), black); hairBack.position.set(0, 1.72, -0.16); oppModel.add(hairBack);
-  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.05, 0.02), black); brow.position.set(0, 1.71, 0.18); oppModel.add(brow);
-  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.075, 0.02), black); eyeL.position.set(-0.085, 1.62, 0.18); oppModel.add(eyeL);
-  const eyeR = eyeL.clone(); eyeR.position.x = 0.085; oppModel.add(eyeR);
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.02), new THREE.MeshLambertMaterial({ color: 0x7a3b2e })); mouth.position.set(0, 1.48, 0.18); oppModel.add(mouth);
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.13), skin); armL.position.set(-0.42, 1.16, 0.06); armL.rotation.z = 0.22; oppModel.add(armL);
-  const armR = armL.clone(); armR.position.x = 0.42; armR.rotation.z = -0.22; oppModel.add(armR);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.64, 0.23), pants); legL.position.set(-0.16, 0.37, 0); oppModel.add(legL);
-  const legR = legL.clone(); legR.position.x = 0.16; oppModel.add(legR);
-  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.35), white); shoeL.position.set(-0.16, 0.045, 0.05); oppModel.add(shoeL);
-  const shoeR = shoeL.clone(); shoeR.position.x = 0.16; oppModel.add(shoeR);
-  oppModel.userData.gloveL = makeBoxGlove(0xe8641e); oppModel.userData.gloveL.position.set(-0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveL);
-  oppModel.userData.gloveR = makeBoxGlove(0x1f9e4d); oppModel.userData.gloveR.position.set(0.45, 1.25, 0.25); oppModel.add(oppModel.userData.gloveR);
-  // モンスター用の角（チャレンジLv90〜で表示）
-  const hornMat = new THREE.MeshLambertMaterial({ color: 0xe8e0c8 });
-  const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.3, 6), hornMat); hornL.position.set(-0.16, 2.02, 0); hornL.rotation.z = 0.35;
-  const hornR = hornL.clone(); hornR.position.x = 0.16; hornR.rotation.z = -0.35;
-  oppModel.userData.horns = [hornL, hornR];
-  hornL.visible = hornR.visible = false;
-  oppModel.add(hornL); oppModel.add(hornR);
-  oppMats = { skin, shirt, pants };
-  oppModel.position.set(0, 0, 0);
-  scene.add(oppModel);
+scene.add(oppModel);
+const SKIN_COL = 0xe0a878;
+function buildEnemy(f) {
+  while (oppModel.children.length) oppModel.remove(oppModel.children[0]);
+  const skin = lam(SKIN_COL), shirt = lam(f.color), trunk = lam(f.trunk);
+  box3(0.21, 0.78, 0.24, trunk, -0.16, 0.39, 0, oppModel);
+  box3(0.21, 0.78, 0.24, trunk, 0.16, 0.39, 0, oppModel);
+  box3(0.24, 0.1, 0.4, lam(0xeeeeee), -0.16, 0.05, 0.05, oppModel);
+  box3(0.24, 0.1, 0.4, lam(0xeeeeee), 0.16, 0.05, 0.05, oppModel);
+  box3(0.78, 0.72, 0.42, shirt, 0, 1.14, 0, oppModel);
+  box3(0.8, 0.1, 0.44, lam(0xf0f0f0), 0, 0.82, 0, oppModel);
+  const headG = new THREE.Group(); headG.position.set(0, 1.5, 0); oppModel.add(headG);
+  box3(0.42, 0.46, 0.4, skin, 0, 0.23, 0, headG);
+  box3(0.44, 0.13, 0.42, lam(0x1c1c22), 0, 0.5, 0, headG); // 髪
+  box3(0.07, 0.07, 0.02, lam(0x14100c), -0.1, 0.26, 0.21, headG); // 目
+  box3(0.07, 0.07, 0.02, lam(0x14100c), 0.1, 0.26, 0.21, headG);
+  box3(0.2, 0.045, 0.02, lam(0x14100c), -0.1, 0.36, 0.21, headG); // 眉
+  box3(0.2, 0.045, 0.02, lam(0x14100c), 0.1, 0.36, 0.21, headG);
+  box3(0.16, 0.05, 0.02, lam(0x7a3b2e), 0, 0.05, 0.21, headG); // 口
+  if (f.monster) { // モンスターは目が赤く光る
+    box3(0.08, 0.05, 0.02, lam(0xff2222), -0.1, 0.26, 0.215, headG);
+    box3(0.08, 0.05, 0.02, lam(0xff2222), 0.1, 0.26, 0.215, headG);
+  }
+  if (f.horns) { // 角（Lv93+）
+    const hornMat = lam(0x1c1c22);
+    [-1, 1].forEach(hs => {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.34, 6), hornMat);
+      horn.position.set(0.17 * hs, 0.62, 0); horn.rotation.z = -0.5 * hs;
+      headG.add(horn);
+    });
+  }
+  if (f.wings) { // コウモリの翼（Lv96+）
+    const wingMat = new THREE.MeshLambertMaterial({ color: 0x2a1038, side: THREE.DoubleSide });
+    const wing = (side) => {
+      const wg = new THREE.Group(); wg.position.set(0.3 * side, 1.38, -0.24); oppModel.add(wg);
+      const w1 = box3(0.62, 0.5, 0.03, wingMat, 0.34 * side, 0.16, -0.06, wg); w1.rotation.z = 0.5 * side; w1.rotation.y = -0.35 * side;
+      const w2 = box3(0.5, 0.38, 0.03, wingMat, 0.72 * side, -0.08, -0.12, wg); w2.rotation.z = -0.25 * side; w2.rotation.y = -0.5 * side;
+      const w3 = box3(0.34, 0.26, 0.03, wingMat, 0.95 * side, -0.3, -0.16, wg); w3.rotation.z = -0.7 * side; w3.rotation.y = -0.6 * side;
+    };
+    wing(1); wing(-1);
+  }
+  function arm(side) { // side: -1 = 相手の右手（画面左）, +1 = 相手の左手（画面右）
+    const g = new THREE.Group(); g.position.set(0.48 * side, 1.42, 0); oppModel.add(g);
+    box3(0.17, 0.52, 0.17, skin, 0, -0.22, 0.02, g);
+    const gs = f.gloveScale || 1; // Lv90から巨大な拳
+    box3(0.3 * gs, 0.32 * gs, 0.36 * gs, lam(f.monster ? 0x3d0a18 : f.color), 0, -0.55 - (gs - 1) * 0.12, 0.08, g);
+    box3(0.31, 0.12, 0.2, lam(f.monster ? 0x222228 : 0xf2f2f2), 0, -0.4, 0.02, g); // カフ
+    return g;
+  }
+  oppModel.userData.gloveL = arm(-1);
+  oppModel.userData.gloveR = arm(1);
+  oppModel.scale.setScalar(f.scale || 1);
 }
-// 敵の見た目（レベルごとに色が変わる／チャレンジ終盤はモンスター化／ボスは専用）
-const SKINS = [
-  { shirt: 0x1f9e4d, pants: 0x14532d, skin: 0xe8b08a },
-  { shirt: 0x2456d8, pants: 0x1c2c52, skin: 0xc68863 },
-  { shirt: 0xd8a024, pants: 0x5c4a1f, skin: 0x8a5a3b },
-  { shirt: 0xb03060, pants: 0x4a1f38, skin: 0xe8b08a },
-  { shirt: 0x24b8c8, pants: 0x14424a, skin: 0x6b4226 },
-  { shirt: 0xe8641e, pants: 0x5c2e10, skin: 0xe8b08a },
-  { shirt: 0x7a4fd0, pants: 0x2e1f4a, skin: 0xc68863 },
-  { shirt: 0xd8242c, pants: 0x4a1414, skin: 0xe8b08a }
+// 敵の見た目データ（スペース版の生成ルールと同じ）
+const BASE_FIGHTERS = [
+  { color: 0x3f9e4d, trunk: 0x2c6e37 }, { color: 0x2e6fd8, trunk: 0x1d4c99 },
+  { color: 0x8a8f96, trunk: 0x565b61 }, { color: 0xd8722c, trunk: 0x99501a },
+  { color: 0xd8b62e, trunk: 0x8a6d14 }
 ];
-function applySkin(skinDef, scale, monster) {
-  if (!oppMats) return;
-  oppMats.shirt.color.setHex(skinDef.shirt);
-  oppMats.pants.color.setHex(skinDef.pants);
-  oppMats.skin.color.setHex(skinDef.skin);
-  oppModel.scale.setScalar(scale || 1);
-  oppModel.userData.horns.forEach(h => { h.visible = !!monster; });
+function hslHex(h, s, l) { return new THREE.Color().setHSL(h, s, l).getHex(); }
+function fighterFor(L, mode) {
+  if (mode === 'challenge' || L > 50) {
+    const boss10 = L % 10 === 0, boss5 = L % 5 === 0, isMon = L >= 90;
+    let gloveScale = 1, horns = false, wings = false;
+    if (L >= 90) gloveScale = 1.5;
+    if (L >= 93) { gloveScale = 1.65; horns = true; }
+    if (L >= 96) { gloveScale = 1.8; horns = true; wings = true; }
+    if (L >= 100) { gloveScale = 2.0; horns = true; wings = true; }
+    const monCols = [0x4c1d95, 0x7f1d2e, 0x1a1a22, 0x581c87, 0x450a0a];
+    const hue2 = ((L * 31) % 360) / 360;
+    return {
+      color: isMon ? monCols[L % monCols.length] : hslHex(hue2, boss10 ? 0.8 : 0.6, boss10 ? 0.42 : 0.4),
+      trunk: isMon ? 0x120812 : hslHex(hue2, 0.55, 0.22),
+      scale: L === 100 ? 1.38 : boss10 ? 1.2 : boss5 ? 1.12 : (isMon ? 1.08 : 0.98 + ((L * 11) % 10) * 0.014),
+      gloveScale, horns, wings, monster: isMon
+    };
+  }
+  if (L <= 5) { const b = BASE_FIGHTERS[L - 1]; return { color: b.color, trunk: b.trunk, scale: 1, gloveScale: 1, horns: false, wings: false, monster: false }; }
+  const boss10 = L % 10 === 0, boss5 = L % 5 === 0;
+  const hue = ((L * 47) % 360) / 360;
+  return {
+    color: hslHex(hue, boss10 ? 0.85 : 0.55, boss10 ? 0.5 : 0.45),
+    trunk: hslHex(hue, 0.5, 0.27),
+    scale: boss10 ? 1.16 : boss5 ? 1.1 : 0.96 + ((L * 13) % 10) * 0.016,
+    gloveScale: 1, horns: false, wings: false, monster: false
+  };
 }
-function applySkinForLevel(L, mode) {
-  if (mode === 'challenge' && L >= 90) { applySkin({ shirt: 0x4a1f6b, pants: 0x241233, skin: 0x7ec850 }, 1.18, true); return; }
-  applySkin(SKINS[(L - 1) % SKINS.length], 1, false);
-}
-const BOSS_SKINS = [
-  { shirt: 0xf2c41f, pants: 0x6b5510, skin: 0xe8b08a },
-  { shirt: 0xd8242c, pants: 0x4a1414, skin: 0xc68863 },
-  { shirt: 0xc9a227, pants: 0x22242c, skin: 0xe8b08a }
+const BOSS_FIGHTERS = [
+  { color: 0xd8722c, trunk: 0x99501a, scale: 1.0, gloveScale: 1.0, horns: false, wings: false, monster: false },
+  { color: 0x3f9e4d, trunk: 0x1e4d2a, scale: 1.38, gloveScale: 1.35, horns: false, wings: false, monster: false },
+  { color: 0x7f1d2e, trunk: 0x120812, scale: 1.5, gloveScale: 2.1, horns: true, wings: true, monster: true }
 ];
-const BOSS_SCALES = [1, 1.3, 1.12];
-// 自分のグローブ（カメラ子要素）
-const myGloveL = makeGlove(0xd8242c); myGloveL.position.set(-0.38, -0.32, -0.75); camera.add(myGloveL);
-const myGloveR = makeGlove(0xd8242c); myGloveR.position.set(0.38, -0.32, -0.75); camera.add(myGloveR);
+buildEnemy(fighterFor(1, 'normal'));
+// 自分のグローブ（スペース版と同じ赤い箱グローブ）
+function playerGlove(side) {
+  const g = new THREE.Group();
+  box3(0.21, 0.2, 0.3, lam(0xc01616), 0, 0, 0, g);
+  box3(0.09, 0.13, 0.16, lam(0x7a0d0d), -0.13 * side, -0.03, -0.03, g); // 親指
+  box3(0.22, 0.09, 0.12, lam(0xf2f2f2), 0, -0.02, 0.18, g); // カフ
+  g.rotation.set(0.25, -0.2 * side, 0);
+  camera.add(g);
+  return g;
+}
+const myGloveL = playerGlove(-1); myGloveL.position.set(-0.38, -0.32, -0.75);
+const myGloveR = playerGlove(1); myGloveR.position.set(0.38, -0.32, -0.75);
 const GLOVE_HOME = { L: myGloveL.position.clone(), R: myGloveR.position.clone() };
 let myPunchAnim = { L: 0, R: 0 }, oppPunchAnim = { L: 0, R: 0 };
 
@@ -482,7 +509,7 @@ function startSolo(L, mode) {
   // 本家仕様：レベルと一緒に自分も成長（HP +5/レベル・最大350、スタミナ +2/レベル）
   myMaxHp = Math.min(350, MAXHP + 5 * (L - 1));
   myMaxStam = MAXSTAM + 2 * (L - 1);
-  applySkinForLevel(L, mode);
+  buildEnemy(fighterFor(L, mode));
   roomCode = (mode === 'challenge' ? 'C' : 'Lv') + L;
   resetBot();
   $('soloPanel').classList.add('hidden');
@@ -494,7 +521,7 @@ function startBoss(i) {
   soloMode = true; gameMode = 'superhard'; soloLevel = i; cpuMode = true; myIdx = 0;
   botCfg = boss.cfg; oppMaxHp = boss.hp;
   myMaxHp = 350; myMaxStam = MAXSTAM + 2 * 49;
-  applySkin(BOSS_SKINS[i], BOSS_SCALES[i], false);
+  buildEnemy(BOSS_FIGHTERS[i]);
   roomCode = 'BOSS' + i;
   resetBot();
   $('soloPanel').classList.add('hidden');
@@ -550,6 +577,7 @@ function startCpuFallback() {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cancel_random' }));
   cpuMode = true; myIdx = 0; roomCode = 'CPU';
   soloMode = false; gameMode = null; botCfg = botCfgForLevel(50); oppMaxHp = MAXHP;
+  buildEnemy(fighterFor(50, 'normal'));
   resetBot();
   $('lobbyStatus').textContent = 'マッチしなかったので、CPU（Lv50）と対戦します！';
   startMatch(Date.now() + 1200);
@@ -617,7 +645,7 @@ setInterval(() => {
 
 // ===== 試合進行 =====
 function startMatch(startAt) {
-  if (!soloMode) { myMaxHp = MAXHP; myMaxStam = MAXSTAM; applySkin(SKINS[0], 1, false); } // オンライン/CPU戦は素のステータス＋標準の見た目
+  if (!soloMode) { myMaxHp = MAXHP; myMaxStam = MAXSTAM; if (!cpuMode) buildEnemy(fighterFor(1, 'normal')); } // オンライン/CPU戦は素のステータス
   Object.assign(me, { hp: myMaxHp, stam: stamCap(), stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, dodgeUntil: 0, dodgeCdUntil: 0, guard: false, guardSince: 0, punchCdUntil: 0, justBoostUntil: 0, seq: 0, punchActiveUntil: 0 });
   comboMe = { n: 0, last: -99999 }; comboOpp = { n: 0, last: -99999 };
   hideWarn();
@@ -870,12 +898,12 @@ function loop(now) {
     o.position.y = oDizzy ? -0.06 : Math.abs(Math.sin(now * 0.003)) * 0.03;
     if (opp.ko || (finished && opp.hp <= 0)) { o.rotation.x = -Math.PI / 2.2; o.position.y = -0.55; }
     const gl = o.userData.gloveL, gr = o.userData.gloveR;
-    if (oppPunchAnim.L > 0) { oppPunchAnim.L = Math.max(0, oppPunchAnim.L - dt * 6); gl.position.z = 0.25 + Math.sin(oppPunchAnim.L * Math.PI) * 1.9; }
-    else gl.position.z = 0.25;
-    if (oppPunchAnim.R > 0) { oppPunchAnim.R = Math.max(0, oppPunchAnim.R - dt * 6); gr.position.z = 0.25 + Math.sin(oppPunchAnim.R * Math.PI) * 1.9; }
-    else gr.position.z = 0.25;
-    if (opp.guard) { gl.position.set(-0.14, 1.45, 0.42); gr.position.set(0.14, 1.45, 0.42); }
-    else { gl.position.x = -0.45; gl.position.y = 1.25; gr.position.x = 0.45; gr.position.y = 1.25; if (oppPunchAnim.L <= 0) gl.position.z = 0.25; if (oppPunchAnim.R <= 0) gr.position.z = 0.25; }
+    if (oppPunchAnim.L > 0) { oppPunchAnim.L = Math.max(0, oppPunchAnim.L - dt * 6); gl.position.z = Math.sin(oppPunchAnim.L * Math.PI) * 1.55; }
+    else gl.position.z = 0;
+    if (oppPunchAnim.R > 0) { oppPunchAnim.R = Math.max(0, oppPunchAnim.R - dt * 6); gr.position.z = Math.sin(oppPunchAnim.R * Math.PI) * 1.55; }
+    else gr.position.z = 0;
+    if (opp.guard) { gl.position.set(-0.16, 1.5, 0.4); gr.position.set(0.16, 1.5, 0.4); }
+    else { gl.position.x = -0.48; gl.position.y = 1.42; gr.position.x = 0.48; gr.position.y = 1.42; if (oppPunchAnim.L <= 0) gl.position.z = 0; if (oppPunchAnim.R <= 0) gr.position.z = 0; }
   }
   renderer.render(scene, camera);
 }
