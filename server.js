@@ -56,16 +56,28 @@ let randomWaiter = null; // ランダムマッチ待機中のプレイヤー（1
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 function genCode() {
   let c = '';
-  for (let i = 0; i < 5; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   return c;
 }
 function send(ws, obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+// ===== ランキング（倒したレベル順・メモリ保持） =====
+const scores = new Map();
+function rankingList() {
+  return [...scores.values()]
+    .sort((a, b) => b.level - a.level || b.rating - a.rating || b.bosses - a.bosses)
+    .slice(0, 10);
+}
+function broadcastRanking() {
+  const msg = JSON.stringify({ t: 'ranking', list: rankingList() });
+  wss.clients.forEach(c => { if (c.readyState === 1) c.send(msg); });
+}
 
 function startMatch(room) {
   room.rematch = [false, false];
   room.latest = [null, null];
   const startAt = Date.now() + 1200; // 全員がほぼ同時に開始できるよう少し先を指定
-  room.players.forEach((p, i) => { if (p) send(p, { t: 'start', startAt, you: i }); });
+  room.players.forEach((p, i) => { if (p) send(p, { t: 'start', startAt, you: i, oppName: (room.players[1 - i] && room.players[1 - i].playerName) || '' }); });
   console.log(`[match start] room=${room.code}`);
 }
 
@@ -75,6 +87,7 @@ wss.on('connection', (ws) => {
   ws.on('message', (raw) => {
     let m;
     try { m = JSON.parse(raw); } catch (e) { return; }
+    if (typeof m.name === 'string') ws.playerName = m.name.replace(/[\u0000-\u001F\u007F]/g, '').slice(0, 12);
     if (m.t === 'random') {
       if (ws.room) return;
       if (randomWaiter && randomWaiter !== ws && randomWaiter.readyState === 1) {
@@ -99,7 +112,7 @@ wss.on('connection', (ws) => {
       if (randomWaiter === ws) { randomWaiter = null; send(ws, { t: 'waiting_cancelled' }); }
     } else if (m.t === 'create') {
       if (randomWaiter === ws) randomWaiter = null;
-      let code = (m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      let code = (m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
       if (!code || code.length < 4 || rooms.has(code)) {
         code = genCode();
         while (rooms.has(code)) code = genCode();
@@ -120,6 +133,15 @@ wss.on('connection', (ws) => {
       send(ws, { t: 'room', code, you: 1 });
       console.log(`[room join] ${code}`);
       startMatch(room);
+    } else if (m.t === 'score') {
+      const id = String(m.id || '').slice(0, 24);
+      if (id) {
+        const clamp = (v, max) => Math.max(0, Math.min(max, parseInt(v, 10) || 0));
+        scores.set(id, { id, name: ws.playerName || 'あいて', level: clamp(m.level, 100), rating: clamp(m.rating, 999999), bosses: clamp(m.bosses, 10) });
+        broadcastRanking();
+      }
+    } else if (m.t === 'ranking') {
+      send(ws, { t: 'ranking', list: rankingList() });
     } else if (m.t === 'state') {
       // 状態は最新値だけ保持し、20Hzタイマーで相手へ中継する
       if (ws.room) ws.room.latest[ws.idx] = m;
