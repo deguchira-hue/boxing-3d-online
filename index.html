@@ -38,6 +38,7 @@
   .guardrow { display:flex; justify-content:space-between; width:100%; padding:0 16px; }
   .mainrow { display:flex; justify-content:space-between; align-items:center; width:100%; }
   .cbtn.guard2 { width:60px; height:52px; font-size:11px; border-radius:14px; background:rgba(20,40,90,.88); border-color:rgba(140,180,255,.45); }
+  .cbtn.on { background:rgba(255,180,0,.9) !important; color:#221 !important; border-color:#ffd94d !important; }
   .cgroup { display:flex; gap:8px; }
   .cbtn { width:70px; height:70px; border-radius:18px; border:2px solid rgba(255,255,255,.35); background:rgba(16,24,48,.85); color:#fff; font-size:13px; font-weight:bold; touch-action:none; user-select:none; line-height:1.3; }
   .cbtn:active { background:rgba(90,110,200,.85); }
@@ -115,7 +116,7 @@
 
 <div class="overlay" id="lobby">
   <h1 id="gameTitle">🥊 3Dボクシング<br>オンライン対戦</h1>
-  <p>1人用・通常モードで腕を磨くか、ランダムマッチ（レート戦）／部屋コードで対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、Q / E ＝ 左・右ガード、↓ ＝ しゃがむ<br>しゃがんで殴るとアッパー、ガードと反対の手で殴るとフック、右→左でワンツー！<br>スマホは画面のボタンでも操作できます。</p>
+  <p>1人用・通常モードで腕を磨くか、ランダムマッチ（レート戦）／部屋コードで対戦しよう。<br>操作： Z / X ＝ 左・右パンチ、← → ＝ よけ、Q / E ＝ 左・右ガード、↓ ＝ しゃがむ<br>しゃがんで殴るとアッパー、ガードしながら殴るとフック、右→左でワンツー！<br>スマホは画面のボタンでも操作できます。</p>
   <div id="bestLine"></div>
   <div>
     <span style="font-size:13px; color:#cdd;">グローブ：</span>
@@ -313,6 +314,7 @@ function maybeCounter(kind) {
   const p = Math.min(0.88, base + Math.min(0.08, mashLevel() * 0.02));
   if (Math.random() >= p) return false;
   E.atk = ATTACKS[Math.floor(Math.random() * ATTACKS.length)];
+  if (SG.crouching && Math.random() < 0.7) E.atk = ATTACKS[2]; // しゃがみっぱなしにはアッパーで返す
   if (F.idx < 1 && E.atk.id === 'upper') E.atk = ATTACKS[1];
   E.isCounter = true;
   E.counterMul = enemyCounterMul();
@@ -515,6 +517,7 @@ function updateEnemy(dt) {
         if (!chaining && r < guardP) { E.state = 'guard'; E.t = 0.75 + Math.random() * 0.65; }
         else {
           E.atk = ATTACKS[Math.floor(Math.random() * ATTACKS.length)];
+          if (SG.crouching && Math.random() < 0.7) E.atk = ATTACKS[2]; // しゃがみっぱなしにはアッパーで返す
           if (F.idx < 1 && E.atk.id === 'upper') E.atk = ATTACKS[1];
           E.isCounter = false;
           E.state = 'telegraph'; E.t = (chaining && f.comboTele ? f.comboTele : f.tele) * (0.9 + Math.random() * 0.25);
@@ -561,10 +564,9 @@ function updateEnemy(dt) {
 function soloPunch(side) {
   const P = side < 0 ? SG.punchL : SG.punchR;
   if (P.cd > 0 || P.t < 1) return;
-  if (SG.guarding && SG.guardSide === side) return; // ガードに使っている手は出せない
   if (SG.pStam < Math.max(3, SG.maxStam * 0.06)) { announce('息切れ…！', 'hurt'); return; }
   P.upper = SG.crouching; // しゃがんで殴るとアッパー
-  P.hook = !P.upper && SG.guarding && SG.guardSide === -side; // ガードと反対の手はフック
+  P.hook = !P.upper && SG.guarding; // ガードしながら殴るとフック（どっちの手でも）
   P.t = 0; P.cd = punchCooldown() * (P.upper ? 1.35 : P.hook ? 1.15 : 1); P.hitDone = false;
   SG.punchTimes.push(SG.time);
   SG.pStam = Math.max(0, SG.pStam - 16);
@@ -712,6 +714,7 @@ function setupSoloFight(def, L, mode, idx) {
   SG.punchTimes = []; SG.combo = 0; SG.comboLastT = -99; SG.exhausted = false; SG.guarding = false;
   SG.dodgeDir = 0; SG.dodgeT = 0; SG.dodgeCD = 0; SG.dodgeMark = false; SG.wrongSide = false; SG.lastDodgeDir = 0;
   SG.justT = 0; SG.justBoost = false; SG.recentDmg = 0; SG.wobbleT = 0; SG.shake = 0; SG.flashGT = 0; SG.blockHint = false; SG.guardSide = 0; SG.crouching = false; SG.lastHitSide = 0; playerDownK = 0;
+  crouchToggle = false; crouchHold = false; $('btnC').classList.remove('on');
   SG.pHP = SG.pMax; SG.pStam = SG.maxStam;
   Object.assign(E, { state: 'idle', t: 0, atkTimer: def.firstGap != null ? def.firstGap : 1.4, atk: null, stunDmg: 0, stunWindow: 0, x: 0, targetX: 0, stepT: 0, recoil: 0, recoilHead: 0, downT: 0, slipT: 0, slipDir: 0, slipKind: 0, slipDur: 0.36, chain: 0, chainT: 0, stunImmune: 0, teleTotal: 1, feinted: false, comboLeft: 0, isCounter: false, counterMul: 1.5, hp: def.hp });
   startMatch(Date.now() + 1200);
@@ -1119,6 +1122,7 @@ function startMatch(startAt) {
   $('dizzyStars').classList.add('hidden');
   Object.assign(opp, { hp: oppMaxHp, stam: MAXSTAM, stagger: 0, dizzyUntil: 0, x: 0, dodgeDir: 0, guard: false, dizzy: false, ko: false });
   myHist = []; oppHist = []; pending = []; koSent = false; finished = false;
+  me.crouch = false; crouchToggle = false; crouchHold = false; $('btnC').classList.remove('on');
   $('lobby').classList.add('hidden');
   $('resultOverlay').style.display = 'none';
   $('btnRematch').disabled = false; $('resultStatus').textContent = '';
@@ -1253,10 +1257,9 @@ function tryPunch(side) { // side: -1=左, +1=右
   if (!started || finished) return;
   if (soloActive) { soloPunch(side); return; }
   const t = mt(); if (t < 0 || t < me.punchCdUntil || t < me.dizzyUntil) return;
-  if (me.guardSide === side) return; // ガードに使っている手は出せない
   let kind = 'normal';
   if (me.crouch) kind = 'upper';
-  else if (me.guardSide === -side) kind = 'hook';
+  else if (me.guardSide !== 0) kind = 'hook'; // ガードしながら殴るとフック
   me.punchCdUntil = t + punchCd() * (kind === 'upper' ? 1.35 : kind === 'hook' ? 1.15 : 1);
   me.punchActiveUntil = t + TRAVEL + 150;
   let power = punchPower();
@@ -1291,10 +1294,19 @@ function setGuard(side, on) {
   me.guardSide = active; me.guard = active !== 0;
   gPrevActive = active;
 }
-function setCrouch(on) {
+let crouchHold = false, crouchToggle = false;
+function applyCrouch() {
+  const on = crouchHold || crouchToggle;
+  if (soloActive) SG.crouching = on; else me.crouch = on;
+  $('btnC').classList.toggle('on', crouchToggle);
+}
+function setCrouch(on) { // キーボード用（長押し）
   if (!started || finished) return;
-  if (soloActive) { SG.crouching = on; return; }
-  me.crouch = on;
+  crouchHold = on; applyCrouch();
+}
+function toggleCrouch() { // ボタン用（押すたびにON/OFF）
+  if (!started || finished) return;
+  crouchToggle = !crouchToggle; applyCrouch();
 }
 function onOppPunch(m) {
   pending.push({ p: { side: m.side, power: m.power, tick: m.tick, seq: m.seq, kind: m.kind || 'normal' }, defender: 'me' });
@@ -1330,8 +1342,8 @@ addEventListener('keyup', e => {
 });
 function bindBtn(id, down, up) {
   const el = $(id);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); down(); });
-  if (up) { el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up); }
+  el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (err) {} down(); });
+  if (up) { el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
 }
 bindBtn('btnPL', () => tryPunch(-1));
 bindBtn('btnPR', () => tryPunch(1));
@@ -1339,7 +1351,7 @@ bindBtn('btnDL', () => tryDodge(-1));
 bindBtn('btnDR', () => tryDodge(1));
 bindBtn('btnGL', () => setGuard(-1, true), () => setGuard(-1, false));
 bindBtn('btnGR', () => setGuard(1, true), () => setGuard(1, false));
-bindBtn('btnC', () => setCrouch(true), () => setCrouch(false));
+bindBtn('btnC', () => toggleCrouch());
 
 // ===== HUD =====
 function updateHud() {
